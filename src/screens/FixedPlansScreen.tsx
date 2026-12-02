@@ -1,7 +1,11 @@
 import { useCallback, useState } from "react";
-import { Alert, ScrollView } from "react-native";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import {
   Button,
+  Chip,
+  Icon,
+  Surface,
+  useTheme,
   Switch,
   SegmentedButtons,
   Text,
@@ -24,6 +28,19 @@ import {
   transactionDay,
 } from "../utils/transactionDates";
 
+const presets = [
+  { name: "Salário", income: "income", icon: "cash-multiple" },
+  { name: "Aluguel", income: "expense", icon: "home-outline" },
+  { name: "Financiamento", income: "expense", icon: "bank-outline" },
+  { name: "Condomínio", income: "expense", icon: "office-building-outline" },
+  { name: "Energia", income: "expense", icon: "lightning-bolt-outline" },
+  { name: "Internet", income: "expense", icon: "wifi" },
+  { name: "Assinatura", income: "expense", icon: "repeat" },
+  { name: "Mensalidade", income: "expense", icon: "school-outline" },
+] as const;
+
+type Preset = (typeof presets)[number];
+
 type Draft = {
   name: string;
   value: string;
@@ -31,6 +48,7 @@ type Draft = {
   income: string;
   automatic: boolean;
   category: number | null;
+  preset?: Preset;
 };
 const emptyDraft: Draft = {
   name: "",
@@ -43,6 +61,7 @@ const emptyDraft: Draft = {
 
 export function FixedPlansScreen() {
   const db = useSQLiteContext();
+  const { colors } = useTheme();
   const [plans, setPlans] = useState<FixedPlan[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -71,7 +90,13 @@ export function FixedPlansScreen() {
     );
     const cents = parseCents(draft.value);
     const day = Number(draft.day);
-    if (!category || !cents || !Number.isInteger(day) || day < 1 || day > 31) {
+    if (
+      (!category && !draft.preset) ||
+      !cents ||
+      !Number.isInteger(day) ||
+      day < 1 ||
+      day > 31
+    ) {
       Alert.alert(
         "Confira o lançamento",
         "Informe um valor positivo, um dia de 1 a 31 e selecione a categoria.",
@@ -81,42 +106,103 @@ export function FixedPlansScreen() {
     void submit(async () => {
       await processDue(db);
       const today = transactionDay(new Date());
-      const candidate = monthDate(today, day);
-      const current =
-        editing === null
-          ? null
-          : await db.getFirstAsync<FixedPlan>(
-              "SELECT * FROM fixed_plans WHERE id = ?",
-              editing,
-            );
-      const nextDate =
-        candidate < today ||
-        (current && candidate.slice(0, 7) < current.next_date.slice(0, 7))
-          ? monthDate(today, day, 1)
-          : candidate;
-      const args = [
-        draft.name.trim(),
-        category.id,
-        category.name,
-        cents * (category.is_income ? 1 : -1),
-        day,
-        nextDate,
-        Number(draft.automatic),
-      ] as const;
-      if (editing === null) {
-        await db.runAsync(
-          "INSERT INTO fixed_plans (description, category_id, category_name, cents, day, next_date, auto_confirm) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          ...args,
-        );
-      } else {
-        await db.runAsync(
-          "UPDATE fixed_plans SET description = ?, category_id = ?, category_name = ?, cents = ?, day = ?, next_date = ?, auto_confirm = ? WHERE id = ?",
-          ...args,
-          editing,
-        );
-      }
+      await db.withExclusiveTransactionAsync(async (tx) => {
+        const preset = draft.preset;
+        const isIncome = Number(draft.income === "income");
+        const categoryName = category?.name ?? preset?.name;
+        if (!categoryName) throw Error("Selecione uma categoria.");
+        let categoryId = category?.id;
+        if (categoryId === undefined) {
+          const existing = await tx.getFirstAsync<{ id: number }>(
+            "SELECT id FROM categories WHERE name = ? COLLATE NOCASE AND is_income = ?",
+            categoryName,
+            isIncome,
+          );
+          categoryId =
+            existing?.id ??
+            (
+              await tx.runAsync(
+                "INSERT INTO categories (name, color, is_income, icon, created_at) VALUES (?, ?, ?, ?, ?)",
+                categoryName,
+                isIncome ? "#17663D" : "#B3261E",
+                isIncome,
+                preset?.icon ?? "calendar-outline",
+                new Date().toISOString(),
+              )
+            ).lastInsertRowId;
+        }
+        const candidate = monthDate(today, day);
+        const current =
+          editing === null
+            ? null
+            : await tx.getFirstAsync<FixedPlan>(
+                "SELECT * FROM fixed_plans WHERE id = ?",
+                editing,
+              );
+        if (editing !== null && !current)
+          throw Error("Esse valor fixo não existe mais.");
+        const occurrence = current
+          ? await tx.getFirstAsync(
+              "SELECT id FROM fixed_occurrences WHERE plan_id = ? AND due = ?",
+              current.id,
+              current.next_date,
+            )
+          : null;
+        const nextDate =
+          current && occurrence
+            ? current.next_date
+            : candidate < today ||
+                (current &&
+                  candidate.slice(0, 7) < current.next_date.slice(0, 7))
+              ? monthDate(today, day, 1)
+              : candidate;
+        const args = [
+          draft.name.trim(),
+          categoryId,
+          categoryName,
+          cents * (isIncome ? 1 : -1),
+          day,
+          nextDate,
+          Number(draft.automatic),
+        ] as const;
+        if (editing === null) {
+          await tx.runAsync(
+            "INSERT INTO fixed_plans (description, category_id, category_name, cents, day, next_date, auto_confirm) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ...args,
+          );
+        } else {
+          await tx.runAsync(
+            "UPDATE fixed_plans SET description = ?, category_id = ?, category_name = ?, cents = ?, day = ?, next_date = ?, auto_confirm = ? WHERE id = ?",
+            ...args,
+            editing,
+          );
+        }
+      });
       setDraft(null);
     });
+  }
+
+  function openPreset(preset?: Preset) {
+    setEditing(null);
+    const category =
+      preset &&
+      categories.find(
+        (item) =>
+          item.name.toLocaleLowerCase("pt-BR") ===
+            preset.name.toLocaleLowerCase("pt-BR") &&
+          item.is_income === Number(preset.income === "income"),
+      );
+    setDraft(
+      preset
+        ? {
+            ...emptyDraft,
+            name: preset.name,
+            income: preset.income,
+            category: category?.id ?? null,
+            preset,
+          }
+        : emptyDraft,
+    );
   }
 
   function toggle(plan: FixedPlan) {
@@ -145,22 +231,33 @@ export function FixedPlansScreen() {
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >
-      <Text>
-        Programe receitas e despesas mensais. Em meses mais curtos, o lançamento
-        ocorre no último dia do mês.
-      </Text>
       {!draft ? (
-        <Button
-          mode="contained"
-          icon="plus"
-          disabled={busy}
-          onPress={() => {
-            setEditing(null);
-            setDraft(emptyDraft);
-          }}
-        >
-          Novo valor fixo
-        </Button>
+        <Surface style={styles.registration}>
+          <Text variant="titleLarge">Cadastrar valor fixo</Text>
+          <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
+            Escolha um modelo ou cadastre uma receita ou despesa mensal.
+          </Text>
+          <View style={styles.presets}>
+            {presets.map((preset) => (
+              <Chip
+                key={preset.name}
+                icon={preset.icon}
+                disabled={busy}
+                onPress={() => openPreset(preset)}
+              >
+                {preset.name}
+              </Chip>
+            ))}
+          </View>
+          <Button
+            mode="contained"
+            icon="plus"
+            disabled={busy}
+            onPress={() => openPreset()}
+          >
+            Novo personalizado
+          </Button>
+        </Surface>
       ) : (
         <PlanningCard
           title={editing === null ? "Novo valor fixo" : "Editar valor fixo"}
@@ -168,7 +265,7 @@ export function FixedPlansScreen() {
           <SegmentedButtons
             value={draft.income}
             onValueChange={(income) =>
-              setDraft({ ...draft, income, category: null })
+              setDraft({ ...draft, income, category: null, preset: undefined })
             }
             buttons={[
               { value: "income", label: "Receita" },
@@ -193,19 +290,31 @@ export function FixedPlansScreen() {
             value={draft.name}
             onChangeText={(name) => setDraft({ ...draft, name })}
           />
+          {draft.preset && draft.category === null && (
+            <Text variant="bodySmall">
+              Categoria sugerida: {draft.preset.name}. Ela será criada ao salvar
+              se ainda não existir.
+            </Text>
+          )}
           <CategoryChoices
             categories={categories.filter(
               (item) => item.is_income === Number(draft.income === "income"),
             )}
             selected={draft.category}
-            onChange={(category) => setDraft({ ...draft, category })}
+            onChange={(category) =>
+              setDraft({ ...draft, category, preset: undefined })
+            }
           />
-          <Text variant="labelLarge">Confirmar automaticamente na data</Text>
-          <Switch
-            accessibilityLabel="Confirmar automaticamente na data"
-            value={draft.automatic}
-            onValueChange={(automatic) => setDraft({ ...draft, automatic })}
-          />
+          <View style={styles.switchRow}>
+            <Text variant="labelLarge" style={{ flex: 1 }}>
+              Confirmar automaticamente na data
+            </Text>
+            <Switch
+              accessibilityLabel="Confirmar automaticamente na data"
+              value={draft.automatic}
+              onValueChange={(automatic) => setDraft({ ...draft, automatic })}
+            />
+          </View>
           <FormActions
             busy={busy}
             onCancel={() => setDraft(null)}
@@ -213,18 +322,35 @@ export function FixedPlansScreen() {
           />
         </PlanningCard>
       )}
+      {!draft && <Text variant="titleMedium">Valores cadastrados</Text>}
       {!plans.length && !draft && <Text>Nenhum valor fixo cadastrado.</Text>}
       {plans.map((plan) => (
         <PlanningCard
           key={plan.id}
           title={plan.description || plan.category_name}
         >
-          <Text>
-            {plan.category_name} · {formatCurrency(plan.cents / 100)}
-          </Text>
-          <Text>
-            Dia {plan.day} ·{" "}
-            {plan.active ? `Próximo: ${displayDay(plan.next_date)}` : "Pausado"}
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text
+                variant="bodySmall"
+                style={{ color: colors.onSurfaceVariant }}
+              >
+                {plan.category_name} · Dia {plan.day}
+              </Text>
+              <Text variant="titleMedium">
+                {formatCurrency(plan.cents / 100)}
+              </Text>
+            </View>
+            <Icon
+              source={plan.cents > 0 ? "arrow-down-left" : "arrow-up-right"}
+              color={colors.primary}
+              size={22}
+            />
+          </View>
+          <Text variant="bodySmall">
+            {plan.active
+              ? "Próximo ciclo · " + displayDay(plan.next_date)
+              : "Pausado"}
           </Text>
           <Button
             disabled={busy || !!draft}
@@ -252,3 +378,9 @@ export function FixedPlansScreen() {
     </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  registration: { padding: 18, borderRadius: 18, gap: 12 },
+  presets: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+});

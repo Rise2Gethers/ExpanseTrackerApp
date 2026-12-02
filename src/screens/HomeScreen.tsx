@@ -17,7 +17,11 @@ import {
   removeTransaction,
   type Transaction,
 } from "../database/transactions";
-import { getForecast, processDue } from "../database/planning";
+import {
+  getForecast,
+  listPendingCommitments,
+  processDue,
+} from "../database/planning";
 import {
   displayDay,
   formatCurrency,
@@ -47,23 +51,23 @@ export function HomeScreen({
   const [loadError, setLoadError] = useState(false);
   const [pendingOpen, setPendingOpen] = useState(false);
   const today = transactionDay(new Date());
-  const pendingCount =
-    forecast?.upcoming.filter((item) => item.id > 0 && item.due <= today)
-      .length ?? 0;
+  const [pendingCount, setPendingCount] = useState(0);
 
   const fetchData = useCallback(async () => {
     try {
       await processDue(database);
-      const [wallet, transactions, projection] = await Promise.all([
+      const [wallet, transactions, projection, pending] = await Promise.all([
         database.getFirstAsync<{ value: number }>(
           "SELECT value FROM wallets WHERE id = 1",
         ),
         listTransactions(database, 5),
         getForecast(database),
+        listPendingCommitments(database),
       ]);
       setWalletBalance(wallet?.value ?? 0);
       setEntries(transactions);
       setForecast(projection);
+      setPendingCount(pending.length);
       setLoadError(false);
     } catch (error) {
       console.error("Erro ao buscar dados:", error);

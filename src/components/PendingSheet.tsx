@@ -29,7 +29,7 @@ import {
 } from "./PlanningForm";
 import {
   confirmCommitment,
-  listCommitments,
+  listPendingCommitments,
   processDue,
   type Commitment,
 } from "../database/planning";
@@ -59,7 +59,7 @@ export function PendingSheet({
   const refresh = useCallback(async () => {
     const now = transactionDay(new Date());
     await processDue(db, now);
-    setItems(await listCommitments(db, now));
+    setItems(await listPendingCommitments(db, now));
   }, [db]);
   const { busy, submit } = usePlanningScreen(refresh);
 
@@ -167,8 +167,14 @@ export function PendingSheet({
                     }
                     style={styles.chip}
                   >
-                    {item.due < today ? "Vencido" : "Hoje"} ·{" "}
-                    {displayDay(item.due)}
+                    {item.due < today
+                      ? "Vencido"
+                      : item.due === today
+                        ? "Vence hoje"
+                        : item.kind === "installment"
+                          ? "Fechado"
+                          : "Antecipável"}{" "}
+                    · {displayDay(item.due)}
                   </Chip>
                   <Text variant="titleLarge">
                     {formatCurrency(item.cents / 100)}
@@ -195,7 +201,7 @@ export function PendingSheet({
             ) : (
               <PlanningCard title="Tudo em dia">
                 <Text>
-                  Nenhum pagamento ou recebimento precisa de confirmação hoje.
+                  Nenhum valor fixo ou parcela disponível para confirmar.
                 </Text>
               </PlanningCard>
             )}

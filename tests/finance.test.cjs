@@ -14,7 +14,11 @@ let initializeDatabase,
   processDue,
   confirmCommitment,
   savePurchase;
-let getCardInvoice, payCardInvoice, invoiceClosingDate, suggestFirstDue;
+let getCardInvoice,
+  payCardInvoice,
+  invoiceClosingDate,
+  suggestFirstDue,
+  listPendingCommitments;
 let listTransactions,
   removeTransaction,
   setOpeningBalance,
@@ -43,6 +47,7 @@ try {
     payCardInvoice,
     invoiceClosingDate,
     suggestFirstDue,
+    listPendingCommitments,
   } = require("../src/database/planning.ts"));
   ({
     getForecast,
@@ -288,4 +293,48 @@ test("compra sem ajuste manual é gravada na fatura calculada pelo fechamento", 
   await savePurchase(db, { ...purchase, purchase_date: "2024-03-03" });
   assert.equal((await getCardInvoice(db, 1, "2024-03")).total, 6000);
   assert.equal((await getCardInvoice(db, 1, "2024-04")).total, 6000);
+});
+
+test("fixo automático antecipado não duplica na data e pode ser reaberto", async (t) => {
+  const { db, sqlite, balance } = await ledger(t);
+  sqlite.exec(
+    "INSERT INTO fixed_plans (description, category_name, cents, day, next_date, auto_confirm) VALUES ('Aluguel','Moradia',-90000,10,'2024-03-10',1)",
+  );
+  const [upcoming] = await listPendingCommitments(db, "2024-03-03");
+  assert.ok(upcoming.id < 0);
+  await confirmCommitment(db, upcoming, 90000, "2024-03-03");
+  await assert.rejects(confirmCommitment(db, upcoming, 90000, "2024-03-03"));
+  assert.equal((await getForecast(db, "2024-03-03")).expenses, 0);
+  await processDue(db, "2024-03-10");
+  assert.equal(balance(), -900);
+  assert.equal((await listTransactions(db)).length, 1);
+  const [record] = await listTransactions(db);
+  await removeTransaction(db, record.entry.id);
+  assert.equal(balance(), 0);
+  const reopened = await listPendingCommitments(db, "2024-03-10");
+  assert.equal(reopened.filter((item) => item.due === "2024-03-10").length, 1);
+  assert.equal((await getForecast(db, "2024-03-10")).expenses, 90000);
+});
+
+test("parcelas entram no dia do fechamento, inclusive quando vencem no mês seguinte", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.exec(
+    "INSERT INTO credit_cards (name, due_day, closing_day) VALUES ('Com corte',5,25), ('Sem corte',5,NULL)",
+  );
+  const purchase = {
+    description: "Compra",
+    categoryId: null,
+    cents: 1000,
+    installments: 1,
+    purchase_date: "2024-02-21",
+    firstDue: "2024-03-05",
+  };
+  await savePurchase(db, { ...purchase, card_id: 1 });
+  await savePurchase(db, { ...purchase, card_id: 2 });
+  assert.equal((await listPendingCommitments(db, "2024-02-24")).length, 0);
+  const closed = await listPendingCommitments(db, "2024-02-25");
+  assert.equal(closed.length, 1);
+  assert.equal(closed[0].closingDate, "2024-02-25");
+  assert.equal(closed[0].due, "2024-03-05");
+  assert.equal((await listPendingCommitments(db, "2024-03-06")).length, 2);
 });

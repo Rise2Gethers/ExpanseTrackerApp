@@ -95,7 +95,7 @@ async function upcomingReminders(db: SQLiteDatabase, now = new Date()) {
   const limit = new Date(`${today}T12:00:00Z`);
   limit.setUTCDate(limit.getUTCDate() + 90);
   const end = limit.toISOString().slice(0, 10);
-  const [plans, bills] = await Promise.all([
+  const [plans, bills, earlyConfirmed] = await Promise.all([
     db.getAllAsync<FixedReminder>(
       `SELECT p.id, p.day, p.cents, p.description, p.category_name, p.next_date,
          CASE WHEN p.auto_confirm = 0 AND EXISTS (
@@ -117,7 +117,14 @@ async function upcomingReminders(db: SQLiteDatabase, now = new Date()) {
       end,
       today,
     ),
+    db.getAllAsync<{ plan_id: number; due: string }>(
+      "SELECT plan_id, due FROM fixed_occurrences WHERE confirmed = 1 AND due >= ?",
+      today,
+    ),
   ]);
+  const settled = new Set(
+    earlyConfirmed.map((row) => `${row.plan_id}:${row.due}`),
+  );
   const items: Reminder[] = [];
   function add(key: string, date: string, title: string, body: string) {
     const at = Date.parse(`${date}T09:00:00-03:00`);
@@ -140,7 +147,7 @@ async function upcomingReminders(db: SQLiteDatabase, now = new Date()) {
       if (date < today) date = monthDate(today, plan.day, 1);
     }
     while (date <= end) {
-      add(key, date, title, body);
+      if (!settled.has(`${plan.id}:${date}`)) add(key, date, title, body);
       date = monthDate(date, plan.day, 1);
     }
   }
