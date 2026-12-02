@@ -1,4 +1,10 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, {
+  useEffect,
+  useState,
+  useMemo,
+  useRef,
+  useCallback,
+} from "react";
 import {
   View,
   StyleSheet,
@@ -6,13 +12,24 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
   FlatList,
 } from "react-native";
-import { Text, Button, TextInput, Icon, useTheme } from "react-native-paper";
+import {
+  Text,
+  Button,
+  TextInput,
+  Icon,
+  useTheme,
+  Dialog,
+  Portal,
+  SegmentedButtons,
+} from "react-native-paper";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useSQLiteContext } from "expo-sqlite";
 import { drizzle } from "drizzle-orm/expo-sqlite";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import * as schema from "../database/schemas/productSchema";
 import { InputAmount } from "../components/index";
@@ -53,15 +70,14 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
   // as nativas com prioridade no seed, e complementamos com as primeiras do banco.
   const [topCategories, setTopCategories] = useState<Category[]>([]);
 
-  // ── Wallet ────────────────────────────────────────────────────────────
-  const [walletValue, setWalletValue] = useState(0);
-  const [walletExists, setWalletExists] = useState(false);
+  const [showCreateCategory, setShowCreateCategory] = useState(false);
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryType, setCategoryType] = useState("expense");
+  const [saving, setSaving] = useState(false);
+  const saveLock = useRef(false);
+  const categoryLock = useRef(false);
 
-  useEffect(() => {
-    fetchInitialData();
-  }, []);
-
-  async function fetchInitialData() {
+  const fetchInitialData = useCallback(async () => {
     try {
       // 1. Todas as categorias do banco
       const cats = await db.select().from(schema.category);
@@ -93,15 +109,39 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
 
       // Pré-seleciona a primeira do top
       if (sorted.length > 0) setSelectedCategory(sorted[0]);
-
-      // 3. Wallet
-      const walletRow = await db.select().from(schema.wallet).limit(1);
-      if (walletRow.length > 0) {
-        setWalletValue(walletRow[0].value);
-        setWalletExists(true);
-      }
     } catch (error) {
       console.error("Erro ao carregar dados iniciais:", error);
+    }
+  }, [db]);
+
+  useEffect(() => {
+    void fetchInitialData();
+  }, [fetchInitialData]);
+
+  async function createCategory() {
+    const name = categoryName.trim();
+    if (!name || categoryLock.current) return;
+    categoryLock.current = true;
+    const isIncome = categoryType === "income";
+    try {
+      const [created] = await db
+        .insert(schema.category)
+        .values({
+          name,
+          isIncome,
+          color: isIncome ? "#2ECC71" : "#E74C3C",
+          createdAt: new Date().toISOString(),
+        })
+        .returning();
+      setAllCategories((categories) => [...categories, created]);
+      setTopCategories((categories) => [created, ...categories].slice(0, 5));
+      setSelectedCategory(created);
+      setShowCreateCategory(false);
+    } catch (error) {
+      console.error("Erro ao criar categoria:", error);
+      Alert.alert("Erro", "Não foi possível criar a categoria.");
+    } finally {
+      categoryLock.current = false;
     }
   }
 
@@ -111,7 +151,8 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
   };
 
   const handleSave = async () => {
-    if (!amount || amount <= 0) {
+    if (saveLock.current) return;
+    if (!Number.isFinite(amount) || amount <= 0) {
       Alert.alert("Atenção", "Informe um valor válido.");
       return;
     }
@@ -120,25 +161,28 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
       return;
     }
 
+    saveLock.current = true;
+    setSaving(true);
     try {
-      // isIncome da categoria define o sinal: receita = positivo, despesa = negativo
       const finalAmount = selectedCategory.isIncome ? amount : -amount;
-
-      await db.insert(schema.entry).values({
-        description: description.trim() || selectedCategory.name,
-        categoryId: selectedCategory.id,
-        date: date.toISOString(),
-        value: finalAmount,
+      await database.withExclusiveTransactionAsync(async (transaction) => {
+        const tx = drizzle(transaction, { schema });
+        await tx.insert(schema.entry).values({
+          description: description.trim() || selectedCategory.name,
+          categoryId: selectedCategory.id,
+          date: date.toISOString(),
+          value: finalAmount,
+        });
+        await tx
+          .insert(schema.wallet)
+          .values({ id: 1, value: finalAmount })
+          .onConflictDoUpdate({
+            target: schema.wallet.id,
+            set: {
+              value: sql`ROUND(${schema.wallet.value} + ${finalAmount}, 2)`,
+            },
+          });
       });
-
-      if (walletExists) {
-        await db
-          .update(schema.wallet)
-          .set({ value: walletValue + finalAmount })
-          .where(eq(schema.wallet.id, 1));
-      } else {
-        await db.insert(schema.wallet).values({ id: 1, value: finalAmount });
-      }
 
       Alert.alert(
         "Sucesso",
@@ -148,6 +192,9 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
     } catch (error) {
       console.error("Erro ao salvar:", error);
       Alert.alert("Erro", "Não foi possível salvar o lançamento.");
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
     }
   };
 
@@ -218,207 +265,270 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
 
   // ── Render ────────────────────────────────────────────────────────────
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: theme.colors.background }]}
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      {/* Valor */}
-      <View style={styles.amountContainer}>
-        <InputAmount value={amount} onChangeValue={setAmount} />
-      </View>
-
-      {/* Título da seção de categorias */}
-      <Text
-        variant="titleMedium"
-        style={[styles.sectionTitle, { color: theme.colors.onBackground }]}
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        style={[styles.container, { backgroundColor: theme.colors.background }]}
       >
-        Categoria
-      </Text>
-
-      {allCategories.length === 0 ? (
-        <Text
-          style={{ color: theme.colors.onSurfaceVariant, marginBottom: 16 }}
-        >
-          Nenhuma categoria disponível. Crie uma em Ajustes → Categorias.
-        </Text>
-      ) : (
-        <>
-          {/* Grid das top 5 categorias mais usadas */}
-          <View style={styles.gridContainer}>
-            {topCategories.map((cat) => (
-              <CategoryCard key={cat.id} cat={cat} />
-            ))}
-          </View>
-
-          {/* Botão "Ver todas" — só aparece se houver mais de 5 categorias */}
-          {allCategories.length > 5 && (
-            <TouchableOpacity
-              style={[
-                styles.viewAllButton,
-                { borderColor: theme.colors.outline },
-              ]}
-              onPress={() => setShowAllModal(true)}
-            >
-              <Icon
-                source="view-grid-outline"
-                size={16}
-                color={theme.colors.primary}
-              />
-              <Text
-                style={[styles.viewAllText, { color: theme.colors.primary }]}
-              >
-                Ver todas as categorias ({allCategories.length})
-              </Text>
-            </TouchableOpacity>
-          )}
-        </>
-      )}
-
-      {/* Badge de tipo — indica receita ou despesa com base na categoria selecionada */}
-      {selectedCategory && (
-        <View
-          style={[
-            styles.typeBadge,
-            {
-              backgroundColor: selectedCategory.isIncome
-                ? theme.dark
-                  ? "#1A3D2B"
-                  : INCOME_BG
-                : theme.colors.errorContainer,
-            },
-          ]}
-        >
-          <Icon
-            source={
-              selectedCategory.isIncome
-                ? "arrow-down-circle"
-                : "arrow-up-circle"
-            }
-            size={14}
-            color={
-              selectedCategory.isIncome
-                ? theme.dark
-                  ? "#A8E6CF"
-                  : INCOME_TEXT
-                : theme.colors.error
-            }
-          />
-          <Text
-            style={{
-              color: selectedCategory.isIncome
-                ? theme.dark
-                  ? "#A8E6CF"
-                  : INCOME_TEXT
-                : theme.colors.onErrorContainer,
-              fontWeight: "600",
-              fontSize: 13,
-              marginLeft: 6,
-            }}
-          >
-            {selectedCategory.isIncome
-              ? "Receita — será somado ao saldo"
-              : "Despesa — será subtraído do saldo"}
-          </Text>
+        {/* Valor */}
+        <View style={styles.amountContainer}>
+          <InputAmount value={amount} onChangeValue={setAmount} />
         </View>
-      )}
 
-      {/* Campos de data e descrição */}
-      <View style={styles.inputsSection}>
-        <Text style={[styles.label, { color: theme.colors.onBackground }]}>
-          Data
+        {/* Título da seção de categorias */}
+        <Text
+          variant="titleMedium"
+          style={[styles.sectionTitle, { color: theme.colors.onBackground }]}
+        >
+          Categoria
         </Text>
-        <TextInput
-          mode="outlined"
-          value={date.toLocaleDateString("pt-BR")}
-          editable={false}
-          style={[styles.inputField, { backgroundColor: theme.colors.surface }]}
-          outlineStyle={styles.inputOutline}
-          onPressIn={() => setShowDatePicker(true)}
-          right={
-            <TextInput.Icon
-              icon="calendar"
-              onPress={() => setShowDatePicker(true)}
-            />
-          }
-        />
-        {showDatePicker && (
-          <DateTimePicker
-            value={date}
-            mode="date"
-            display="default"
-            onChange={onChangeDate}
-            maximumDate={new Date()}
-          />
-        )}
 
-        <Text style={[styles.label, { color: theme.colors.onBackground }]}>
-          Descrição
-        </Text>
-        <TextInput
-          mode="outlined"
-          placeholder="ex: Lanche com os amigos (opcional)"
-          placeholderTextColor={theme.colors.onSurfaceDisabled}
-          value={description}
-          onChangeText={setDescription}
-          style={[styles.inputField, { backgroundColor: theme.colors.surface }]}
-          outlineStyle={styles.inputOutline}
-        />
-      </View>
-
-      {/* Botão de salvar — cor muda com o tipo */}
-      <Button
-        mode="contained"
-        onPress={handleSave}
-        buttonColor={
-          selectedCategory?.isIncome ? INCOME_COLOR : theme.colors.primary
-        }
-        textColor="#FFF"
-        contentStyle={{ height: 56 }}
-        style={styles.saveButton}
-      >
-        {selectedCategory?.isIncome ? "Salvar Receita" : "Salvar Despesa"}
-      </Button>
-
-      {/* ── Modal "Ver todas as categorias" ──────────────────────────── */}
-      {/* Modal é um overlay nativo — não bloqueia o ScrollView principal */}
-      <Modal
-        visible={showAllModal}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setShowAllModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View
-            style={[
-              styles.modalSheet,
-              { backgroundColor: theme.colors.surface },
-            ]}
+        {allCategories.length === 0 ? (
+          <Text
+            style={{ color: theme.colors.onSurfaceVariant, marginBottom: 16 }}
           >
-            {/* Cabeçalho do modal */}
-            <View style={styles.modalHeader}>
-              <Text
-                variant="titleMedium"
-                style={{ color: theme.colors.onSurface, fontWeight: "bold" }}
-              >
-                Todas as categorias
-              </Text>
-              <TouchableOpacity onPress={() => setShowAllModal(false)}>
-                <Icon source="close" size={24} color={theme.colors.onSurface} />
-              </TouchableOpacity>
+            Nenhuma categoria disponível. Crie uma em Ajustes → Categorias.
+          </Text>
+        ) : (
+          <>
+            {/* Grid das top 5 categorias mais usadas */}
+            <View style={styles.gridContainer}>
+              {topCategories.map((cat) => (
+                <CategoryCard key={cat.id} cat={cat} />
+              ))}
             </View>
 
-            {/* Lista completa em grid de 3 colunas */}
-            <FlatList
-              data={allCategories}
-              keyExtractor={(item) => String(item.id)}
-              numColumns={3}
-              columnWrapperStyle={styles.modalRow}
-              contentContainerStyle={styles.modalList}
-              renderItem={({ item }) => <CategoryCard cat={item} compact />}
+            {/* Botão "Ver todas" — só aparece se houver mais de 5 categorias */}
+            {allCategories.length > 5 && (
+              <TouchableOpacity
+                style={[
+                  styles.viewAllButton,
+                  { borderColor: theme.colors.outline },
+                ]}
+                onPress={() => setShowAllModal(true)}
+              >
+                <Icon
+                  source="view-grid-outline"
+                  size={16}
+                  color={theme.colors.primary}
+                />
+                <Text
+                  style={[styles.viewAllText, { color: theme.colors.primary }]}
+                >
+                  Ver todas as categorias ({allCategories.length})
+                </Text>
+              </TouchableOpacity>
+            )}
+          </>
+        )}
+
+        <Button
+          icon="plus"
+          onPress={() => {
+            setCategoryName("");
+            setCategoryType("expense");
+            setShowCreateCategory(true);
+          }}
+        >
+          Outro
+        </Button>
+        <Portal>
+          <Dialog
+            visible={showCreateCategory}
+            onDismiss={() => setShowCreateCategory(false)}
+          >
+            <Dialog.Title>Nova categoria</Dialog.Title>
+            <Dialog.Content>
+              <TextInput
+                label="Nome da categoria"
+                value={categoryName}
+                onChangeText={setCategoryName}
+                mode="outlined"
+                style={{ marginBottom: 12 }}
+              />
+              <SegmentedButtons
+                value={categoryType}
+                onValueChange={setCategoryType}
+                buttons={[
+                  { value: "expense", label: "Despesa" },
+                  { value: "income", label: "Receita" },
+                ]}
+              />
+            </Dialog.Content>
+            <Dialog.Actions>
+              <Button onPress={() => setShowCreateCategory(false)}>
+                Cancelar
+              </Button>
+              <Button disabled={!categoryName.trim()} onPress={createCategory}>
+                Criar
+              </Button>
+            </Dialog.Actions>
+          </Dialog>
+        </Portal>
+
+        {/* Badge de tipo — indica receita ou despesa com base na categoria selecionada */}
+        {selectedCategory && (
+          <View
+            style={[
+              styles.typeBadge,
+              {
+                backgroundColor: selectedCategory.isIncome
+                  ? theme.dark
+                    ? "#1A3D2B"
+                    : INCOME_BG
+                  : theme.colors.errorContainer,
+              },
+            ]}
+          >
+            <Icon
+              source={
+                selectedCategory.isIncome
+                  ? "arrow-down-circle"
+                  : "arrow-up-circle"
+              }
+              size={14}
+              color={
+                selectedCategory.isIncome
+                  ? theme.dark
+                    ? "#A8E6CF"
+                    : INCOME_TEXT
+                  : theme.colors.error
+              }
             />
+            <Text
+              style={{
+                color: selectedCategory.isIncome
+                  ? theme.dark
+                    ? "#A8E6CF"
+                    : INCOME_TEXT
+                  : theme.colors.onErrorContainer,
+                fontWeight: "600",
+                fontSize: 13,
+                marginLeft: 6,
+              }}
+            >
+              {selectedCategory.isIncome
+                ? "Receita — será somado ao saldo"
+                : "Despesa — será subtraído do saldo"}
+            </Text>
           </View>
+        )}
+
+        {/* Campos de data e descrição */}
+        <View style={styles.inputsSection}>
+          <Text style={[styles.label, { color: theme.colors.onBackground }]}>
+            Data
+          </Text>
+          <TextInput
+            mode="outlined"
+            value={date.toLocaleDateString("pt-BR")}
+            editable={false}
+            style={[
+              styles.inputField,
+              { backgroundColor: theme.colors.surface },
+            ]}
+            outlineStyle={styles.inputOutline}
+            onPressIn={() => setShowDatePicker(true)}
+            right={
+              <TextInput.Icon
+                icon="calendar"
+                onPress={() => setShowDatePicker(true)}
+              />
+            }
+          />
+          {showDatePicker && (
+            <DateTimePicker
+              value={date}
+              mode="date"
+              display="default"
+              onChange={onChangeDate}
+              maximumDate={new Date()}
+            />
+          )}
+
+          <Text style={[styles.label, { color: theme.colors.onBackground }]}>
+            Descrição
+          </Text>
+          <TextInput
+            mode="outlined"
+            placeholder="ex: Lanche com os amigos (opcional)"
+            placeholderTextColor={theme.colors.onSurfaceDisabled}
+            value={description}
+            onChangeText={setDescription}
+            style={[
+              styles.inputField,
+              { backgroundColor: theme.colors.surface },
+            ]}
+            outlineStyle={styles.inputOutline}
+          />
         </View>
-      </Modal>
-    </ScrollView>
+
+        {/* Botão de salvar — cor muda com o tipo */}
+        <Button
+          mode="contained"
+          onPress={handleSave}
+          loading={saving}
+          disabled={saving || !selectedCategory}
+          buttonColor={
+            selectedCategory?.isIncome ? INCOME_COLOR : theme.colors.primary
+          }
+          textColor="#FFF"
+          contentStyle={{ height: 56 }}
+          style={styles.saveButton}
+        >
+          {selectedCategory?.isIncome ? "Salvar Receita" : "Salvar Despesa"}
+        </Button>
+
+        {/* ── Modal "Ver todas as categorias" ──────────────────────────── */}
+        {/* Modal é um overlay nativo — não bloqueia o ScrollView principal */}
+        <Modal
+          visible={showAllModal}
+          animationType="slide"
+          transparent={true}
+          onRequestClose={() => setShowAllModal(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View
+              style={[
+                styles.modalSheet,
+                { backgroundColor: theme.colors.surface },
+              ]}
+            >
+              {/* Cabeçalho do modal */}
+              <View style={styles.modalHeader}>
+                <Text
+                  variant="titleMedium"
+                  style={{ color: theme.colors.onSurface, fontWeight: "bold" }}
+                >
+                  Todas as categorias
+                </Text>
+                <TouchableOpacity onPress={() => setShowAllModal(false)}>
+                  <Icon
+                    source="close"
+                    size={24}
+                    color={theme.colors.onSurface}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              {/* Lista completa em grid de 3 colunas */}
+              <FlatList
+                data={allCategories}
+                keyExtractor={(item) => String(item.id)}
+                numColumns={3}
+                columnWrapperStyle={styles.modalRow}
+                contentContainerStyle={styles.modalList}
+                renderItem={({ item }) => <CategoryCard cat={item} compact />}
+              />
+            </View>
+          </View>
+        </Modal>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

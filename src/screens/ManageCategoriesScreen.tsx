@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useRef } from "react";
 import {
   View,
   StyleSheet,
@@ -16,6 +16,9 @@ import {
   SegmentedButtons,
   useTheme,
   Icon,
+  IconButton,
+  Dialog,
+  Portal,
 } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import { drizzle } from "drizzle-orm/expo-sqlite";
@@ -67,6 +70,9 @@ export default function ManageCategoriesScreen() {
   // SegmentedButtons trabalha com string, não boolean
   const [incomeType, setIncomeType] = useState<"false" | "true">("false");
   const [isLoading, setIsLoading] = useState(false);
+  const saveLock = useRef(false);
+  const [editing, setEditing] = useState<Category | null>(null);
+  const [editedName, setEditedName] = useState("");
 
   // ── Estado da lista ────────────────────────────────────────────────────
   // SectionList exige dados no formato [{ title, data }]
@@ -75,14 +81,7 @@ export default function ManageCategoriesScreen() {
     { title: string; data: Category[] }[]
   >([]);
 
-  // useFocusEffect: recarrega a lista toda vez que o usuário retorna a esta tela
-  useFocusEffect(
-    useCallback(() => {
-      fetchCategories();
-    }, []),
-  );
-
-  async function fetchCategories() {
+  const fetchCategories = useCallback(async () => {
     try {
       // Busca todas as categorias ordenadas por data de criação
       const data = await db
@@ -104,13 +103,42 @@ export default function ManageCategoriesScreen() {
     } catch (error) {
       console.error("Erro ao buscar categorias:", error);
     }
+  }, [db]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void fetchCategories();
+    }, [fetchCategories]),
+  );
+
+  async function renameCategory() {
+    const nextName = editedName.trim();
+    if (!editing || !nextName || saveLock.current) return;
+    saveLock.current = true;
+    setIsLoading(true);
+    try {
+      await db
+        .update(schema.category)
+        .set({ name: nextName })
+        .where(eq(schema.category.id, editing.id));
+      setEditing(null);
+      await fetchCategories();
+    } catch (error) {
+      console.error("Erro ao editar categoria:", error);
+      Alert.alert("Erro", "Não foi possível editar a categoria.");
+    } finally {
+      saveLock.current = false;
+      setIsLoading(false);
+    }
   }
 
   async function handleAdd() {
+    if (saveLock.current) return;
     if (!name.trim()) {
       Alert.alert("Atenção", "O nome da categoria não pode ser vazio.");
       return;
     }
+    saveLock.current = true;
     setIsLoading(true);
     try {
       await db.insert(schema.category).values({
@@ -130,6 +158,7 @@ export default function ManageCategoriesScreen() {
       console.error("Erro ao criar categoria:", error);
       Alert.alert("Erro", "Não foi possível salvar a categoria.");
     } finally {
+      saveLock.current = false;
       setIsLoading(false);
     }
   }
@@ -154,9 +183,18 @@ export default function ManageCategoriesScreen() {
         style: "destructive",
         onPress: async () => {
           try {
-            await db
-              .delete(schema.category)
-              .where(eq(schema.category.id, cat.id));
+            await database.withExclusiveTransactionAsync(
+              async (transaction) => {
+                const tx = drizzle(transaction);
+                await tx
+                  .update(schema.entry)
+                  .set({ categoryId: null })
+                  .where(eq(schema.entry.categoryId, cat.id));
+                await tx
+                  .delete(schema.category)
+                  .where(eq(schema.category.id, cat.id));
+              },
+            );
             await fetchCategories();
           } catch (err) {
             console.error("Erro ao apagar:", err);
@@ -206,17 +244,30 @@ export default function ManageCategoriesScreen() {
             </View>
           )}
           right={() => (
-            <TouchableOpacity
-              onPress={() => handleDelete(item)}
-              style={styles.deleteBtn}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Icon
-                source="trash-can-outline"
-                size={20}
-                color={theme.colors.error}
+            <View style={{ flexDirection: "row" }}>
+              <IconButton
+                icon="pencil-outline"
+                accessibilityLabel={`Editar ${item.name}`}
+                onPress={() => {
+                  setEditedName(item.name);
+                  setEditing(item);
+                }}
               />
-            </TouchableOpacity>
+              <IconButton
+                icon="trash-can-outline"
+                iconColor={theme.colors.error}
+                accessibilityLabel={`Apagar ${item.name}`}
+                onPress={() => {
+                  void handleDelete(item).catch((error) => {
+                    console.error("Erro ao consultar categoria:", error);
+                    Alert.alert(
+                      "Erro",
+                      "Não foi possível verificar os lançamentos da categoria.",
+                    );
+                  });
+                }}
+              />
+            </View>
           )}
           style={{ backgroundColor: theme.colors.surface }}
         />
@@ -272,6 +323,36 @@ export default function ManageCategoriesScreen() {
     <View
       style={[styles.container, { backgroundColor: theme.colors.background }]}
     >
+      <Portal>
+        <Dialog
+          visible={editing !== null}
+          dismissable={!isLoading}
+          onDismiss={() => setEditing(null)}
+        >
+          <Dialog.Title>Editar categoria</Dialog.Title>
+          <Dialog.Content>
+            <TextInput
+              label="Nome da categoria"
+              mode="outlined"
+              value={editedName}
+              onChangeText={setEditedName}
+              disabled={isLoading}
+            />
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button disabled={isLoading} onPress={() => setEditing(null)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={isLoading || !editedName.trim()}
+              onPress={renameCategory}
+            >
+              Salvar
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
+
       <SectionList
         sections={sections}
         keyExtractor={(item) => String(item.id)}
