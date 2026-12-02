@@ -1,6 +1,13 @@
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { Icon, PaperProvider, useTheme } from "react-native-paper";
+import { useState } from "react";
+import {
+  Button,
+  Icon,
+  Menu,
+  PaperProvider,
+  useTheme,
+} from "react-native-paper";
 import {
   DarkTheme,
   DefaultTheme,
@@ -25,10 +32,10 @@ import { initializeDatabase } from "./src/database/initializeDatabase";
 
 const Stack = createNativeStackNavigator<RootStackParams>();
 
-type RootStackParams = {
+export type RootStackParams = {
   MainTabs: undefined;
   Settings: undefined;
-  NewEntryScreen: undefined;
+  NewEntryScreen: { type: "income" | "expense" };
   ManageCategories: undefined;
 };
 
@@ -44,6 +51,13 @@ function MainTabs({
   "MainTabs"
 >) {
   const theme = useTheme();
+  const [showEntryMenu, setShowEntryMenu] = useState(false);
+
+  function openEntry(type: RootStackParams["NewEntryScreen"]["type"]) {
+    setShowEntryMenu(false);
+    navigation.navigate("NewEntryScreen", { type });
+  }
+
   return (
     <Tabs.Navigator
       initialRouteName="Dashboard"
@@ -73,22 +87,54 @@ function MainTabs({
         options={{
           title: "Novo lançamento",
           tabBarButton: () => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Novo lançamento"
-              onPress={() => navigation.navigate("NewEntryScreen")}
-              style={{
-                alignSelf: "center",
-                width: 52,
-                height: 46,
-                borderRadius: 23,
-                backgroundColor: theme.colors.primary,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
+            <Menu
+              visible={showEntryMenu}
+              onDismiss={() => setShowEntryMenu(false)}
+              anchorPosition="top"
+              anchor={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Novo lançamento"
+                  accessibilityState={{ expanded: showEntryMenu }}
+                  onPress={() => setShowEntryMenu(true)}
+                  style={{
+                    alignSelf: "center",
+                    width: 52,
+                    height: 46,
+                    borderRadius: 23,
+                    backgroundColor: theme.colors.primary,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Icon
+                    source="plus"
+                    color={theme.colors.onPrimary}
+                    size={28}
+                  />
+                </Pressable>
+              }
+              contentStyle={{ padding: 8, gap: 8, borderRadius: 18 }}
             >
-              <Icon source="plus" color={theme.colors.onPrimary} size={28} />
-            </Pressable>
+              <Button
+                mode="contained"
+                icon="arrow-down"
+                buttonColor="#17663D"
+                textColor="#FFFFFF"
+                onPress={() => openEntry("income")}
+              >
+                Receita
+              </Button>
+              <Button
+                mode="contained"
+                icon="arrow-up"
+                buttonColor={theme.colors.errorContainer}
+                textColor={theme.colors.onErrorContainer}
+                onPress={() => openEntry("expense")}
+              >
+                Despesa
+              </Button>
+            </Menu>
           ),
         }}
       />
@@ -96,6 +142,7 @@ function MainTabs({
         name="Dashboard"
         component={HomeScreen}
         options={{
+          title: "Resumo",
           tabBarIcon: ({ color, size }) => (
             <Icon source="view-dashboard-outline" color={color} size={size} />
           ),
@@ -140,7 +187,13 @@ function AppContent() {
           <Stack.Screen
             name="NewEntryScreen"
             component={NewEntryScreen}
-            options={{ title: "Novo Lançamento", presentation: "modal" }}
+            options={({ route }) => ({
+              title:
+                route.params.type === "income"
+                  ? "Nova receita"
+                  : "Nova despesa",
+              presentation: "modal",
+            })}
           />
           <Stack.Screen
             name="ManageCategories"

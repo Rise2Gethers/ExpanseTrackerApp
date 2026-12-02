@@ -63,7 +63,7 @@ export function HomeScreen({ navigation }: any) {
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
       <Header
-        title="Dashboard"
+        title="Resumo"
         showBackButton={false}
         rightActionIcon="cog"
         onRightActionPress={() => navigation.navigate("Settings")}

@@ -25,12 +25,13 @@ import {
   useTheme,
   Dialog,
   Portal,
-  SegmentedButtons,
 } from "react-native-paper";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import type { RootStackParams } from "../../App";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useSQLiteContext } from "expo-sqlite";
 import { drizzle } from "drizzle-orm/expo-sqlite";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import * as schema from "../database/schemas/productSchema";
 import { InputAmount } from "../components/index";
@@ -45,11 +46,13 @@ const INCOME_COLOR = "#27AE60";
 const INCOME_BG = "#D5F5E3";
 const INCOME_TEXT = "#1A7A45";
 
-interface NewEntryScreenProps {
-  navigation: any;
-}
+type NewEntryScreenProps = NativeStackScreenProps<
+  RootStackParams,
+  "NewEntryScreen"
+>;
 
-export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
+export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
+  const isIncome = route.params.type === "income";
   const theme = useTheme();
   const database = useSQLiteContext();
   const db = useMemo(() => drizzle(database, { schema }), [database]);
@@ -87,7 +90,6 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
 
   const [showCreateCategory, setShowCreateCategory] = useState(false);
   const [categoryName, setCategoryName] = useState("");
-  const [categoryType, setCategoryType] = useState("expense");
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
   const categoryLock = useRef(false);
@@ -95,7 +97,10 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
   const fetchInitialData = useCallback(async () => {
     try {
       // 1. Todas as categorias do banco
-      const cats = await db.select().from(schema.category);
+      const cats = await db
+        .select()
+        .from(schema.category)
+        .where(eq(schema.category.isIncome, isIncome));
       setAllCategories(cats);
 
       // 2. Top 5 por frequência de uso
@@ -123,11 +128,11 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
       setTopCategories(sorted.slice(0, 5));
 
       // Pré-seleciona a primeira do top
-      if (sorted.length > 0) setSelectedCategory(sorted[0]);
+      setSelectedCategory(sorted[0] ?? null);
     } catch (error) {
       console.error("Erro ao carregar dados iniciais:", error);
     }
-  }, [db]);
+  }, [db, isIncome]);
 
   useEffect(() => {
     void fetchInitialData();
@@ -137,7 +142,6 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
     const name = categoryName.trim();
     if (!name || categoryLock.current) return;
     categoryLock.current = true;
-    const isIncome = categoryType === "income";
     try {
       const [created] = await db
         .insert(schema.category)
@@ -308,7 +312,7 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
           <Text
             style={{ color: theme.colors.onSurfaceVariant, marginBottom: 16 }}
           >
-            Nenhuma categoria disponível. Crie uma em Ajustes → Categorias.
+            Nenhuma categoria ainda. Toque em Outro para criar uma.
           </Text>
         ) : (
           <>
@@ -347,7 +351,6 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
           icon="plus"
           onPress={() => {
             setCategoryName("");
-            setCategoryType("expense");
             setShowCreateCategory(true);
           }}
         >
@@ -358,7 +361,11 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
             visible={showCreateCategory}
             onDismiss={() => setShowCreateCategory(false)}
           >
-            <Dialog.Title>Nova categoria</Dialog.Title>
+            <Dialog.Title>
+              {isIncome
+                ? "Nova categoria de receita"
+                : "Nova categoria de despesa"}
+            </Dialog.Title>
             <Dialog.Content>
               <TextInput
                 label="Nome da categoria"
@@ -366,14 +373,6 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
                 onChangeText={setCategoryName}
                 mode="outlined"
                 style={{ marginBottom: 12 }}
-              />
-              <SegmentedButtons
-                value={categoryType}
-                onValueChange={setCategoryType}
-                buttons={[
-                  { value: "expense", label: "Despesa" },
-                  { value: "income", label: "Receita" },
-                ]}
               />
             </Dialog.Content>
             <Dialog.Actions>
@@ -504,7 +503,7 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
           contentStyle={{ height: 56 }}
           style={styles.saveButton}
         >
-          {selectedCategory?.isIncome ? "Salvar Receita" : "Salvar Despesa"}
+          {isIncome ? "Salvar receita" : "Salvar despesa"}
         </Button>
 
         {/* ── Modal "Ver todas as categorias" ──────────────────────────── */}
