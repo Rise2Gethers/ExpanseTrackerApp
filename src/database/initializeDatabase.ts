@@ -95,6 +95,22 @@ export async function initializeDatabase(db: SQLiteDatabase) {
     `);
 
       await db.execAsync(planningTableSql);
+      const fixedColumns = await db.getAllAsync<{ name: string }>(
+        "PRAGMA table_info(fixed_plans)",
+      );
+      if (!fixedColumns.some(({ name }) => name === "last_posted_date")) {
+        await db.execAsync(
+          "ALTER TABLE fixed_plans ADD COLUMN last_posted_date TEXT",
+        );
+      }
+      const installmentColumns = await db.getAllAsync<{ name: string }>(
+        "PRAGMA table_info(card_installments)",
+      );
+      if (!installmentColumns.some(({ name }) => name === "posted_at_due")) {
+        await db.execAsync(
+          "ALTER TABLE card_installments ADD COLUMN posted_at_due INTEGER NOT NULL DEFAULT 0",
+        );
+      }
       const cardColumns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(credit_cards)",
       );

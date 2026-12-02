@@ -1,3 +1,4 @@
+import { refreshReminders } from "../notifications/reminders";
 import { resetPlanningSql } from "../database/planning";
 import appConfig from "../../app.json";
 import React, { useRef, useState } from "react";
@@ -48,6 +49,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           INSERT INTO wallets (id, value) VALUES (1, 0);
         `);
       });
+      refreshReminders(database);
       setShowWipeDialog(false);
       Alert.alert("Dados apagados", "O saldo foi zerado.");
     } catch (error) {
@@ -104,6 +106,14 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             right={() => (
               <Switch value={isThemeDark} onValueChange={toggleTheme} />
             )}
+          />
+
+          <List.Item
+            title="Notificações"
+            description="Lembretes de lançamentos e faturas"
+            left={(props) => <List.Icon {...props} icon="bell-outline" />}
+            right={(props) => <List.Icon {...props} icon="chevron-right" />}
+            onPress={() => navigation.navigate("Notifications")}
           />
 
           <List.Item

@@ -1,11 +1,14 @@
 import { useCallback, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 import { Button, Chip, Surface, Text, TextInput } from "react-native-paper";
+import { useSQLiteContext } from "expo-sqlite";
+import { refreshReminders } from "../notifications/reminders";
 import { useFocusEffect } from "@react-navigation/native";
 
 export type CategoryOption = { id: number; name: string; is_income: number };
 
 export function usePlanningScreen(refresh: () => Promise<void>) {
+  const db = useSQLiteContext();
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   useFocusEffect(
@@ -23,6 +26,7 @@ export function usePlanningScreen(refresh: () => Promise<void>) {
     setBusy(true);
     try {
       await write();
+      refreshReminders(db);
       await refresh();
     } catch (error) {
       console.error(error);

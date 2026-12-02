@@ -1,0 +1,211 @@
+import * as Notifications from "expo-notifications";
+import type { SQLiteDatabase } from "expo-sqlite";
+import { Platform } from "react-native";
+import { monthDate } from "../database/planning";
+import { transactionDay } from "../utils/transactionDates";
+
+const channelId = "expense-tracker-reminders";
+const prefix = "expense-tracker:";
+const testId = `${prefix}test`;
+const supported = Platform.OS === "android" || Platform.OS === "ios";
+
+if (supported) {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
+
+async function channel() {
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync(channelId, {
+      name: "Lembretes financeiros",
+      importance: Notifications.AndroidImportance.HIGH,
+    });
+  }
+}
+
+function allowed(permissions: Notifications.NotificationPermissionsStatus) {
+  return (
+    permissions.granted ||
+    permissions.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
+  );
+}
+
+export async function requestReminderPermission() {
+  if (!supported) return false;
+  await channel();
+  const current = await Notifications.getPermissionsAsync();
+  return (
+    allowed(current) || allowed(await Notifications.requestPermissionsAsync())
+  );
+}
+
+export async function getReminderSettings(db: SQLiteDatabase) {
+  const saved = await db.getFirstAsync<{ enabled: number }>(
+    "SELECT enabled FROM notification_preferences WHERE id = 1",
+  );
+  return {
+    enabled: saved?.enabled === 1,
+    permitted: supported && allowed(await Notifications.getPermissionsAsync()),
+  };
+}
+
+export async function saveReminderSetting(
+  db: SQLiteDatabase,
+  enabled: boolean,
+) {
+  await db.runAsync(
+    "INSERT INTO notification_preferences (id, enabled) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled",
+    Number(enabled),
+  );
+  await syncReminders(db);
+}
+
+type Reminder = { id: string; at: number; title: string; body: string };
+type FixedReminder = {
+  id: number;
+  day: number;
+  cents: number;
+  description: string;
+  category_name: string;
+  next_date: string;
+  last_posted_date: string | null;
+};
+
+async function upcomingReminders(db: SQLiteDatabase, now = new Date()) {
+  const today = transactionDay(now);
+  const limit = new Date(`${today}T12:00:00Z`);
+  limit.setUTCDate(limit.getUTCDate() + 90);
+  const end = limit.toISOString().slice(0, 10);
+  const [plans, bills] = await Promise.all([
+    db.getAllAsync<FixedReminder>(
+      "SELECT id, day, cents, description, category_name, next_date, last_posted_date FROM fixed_plans WHERE active = 1 AND next_date <= ?",
+      end,
+    ),
+    db.getAllAsync<{ id: number; name: string; due: string }>(
+      `SELECT c.id, c.name, i.due
+       FROM card_installments i
+       JOIN card_purchases p ON p.id = i.purchase_id
+       JOIN credit_cards c ON c.id = p.card_id
+       WHERE i.due BETWEEN ? AND ?
+         AND (i.remaining > 0 OR (i.posted_at_due = 1 AND i.due = ?))
+       GROUP BY c.id, c.name, i.due`,
+      today,
+      end,
+      today,
+    ),
+  ]);
+  const items: Reminder[] = [];
+  function add(key: string, date: string, title: string, body: string) {
+    const at = Date.parse(`${date}T09:00:00-03:00`);
+    if (at > now.getTime())
+      items.push({ id: `${prefix}${key}:${date}`, at, title, body });
+  }
+  for (const plan of plans) {
+    const name = plan.description || plan.category_name;
+    const title =
+      plan.cents > 0
+        ? "Receita prevista para hoje"
+        : "Despesa prevista para hoje";
+    const body = `${name} está no seu planejamento para hoje.`;
+    const key = `fixed:${plan.id}`;
+    if (plan.last_posted_date === today && plan.next_date > today)
+      add(key, today, title, body);
+    let date = plan.next_date;
+    if (date < today) {
+      date = monthDate(today, plan.day);
+      if (date < today) date = monthDate(today, plan.day, 1);
+    }
+    while (date <= end) {
+      add(key, date, title, body);
+      date = monthDate(date, plan.day, 1);
+    }
+  }
+  for (const bill of bills) {
+    add(
+      `bill:${bill.id}`,
+      bill.due,
+      "Fatura vence hoje",
+      `A fatura de ${bill.name} está prevista para hoje.`,
+    );
+  }
+  return items
+    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+    .slice(0, 60);
+}
+
+let queue: Promise<void> = Promise.resolve();
+
+export function syncReminders(db: SQLiteDatabase) {
+  if (!supported) return Promise.resolve();
+  const job = queue.then(async () => {
+    const { enabled, permitted } = await getReminderSettings(db);
+    if (enabled && permitted) await channel();
+    const desired = new Map(
+      (enabled && permitted ? await upcomingReminders(db) : []).map((item) => [
+        item.id,
+        item,
+      ]),
+    );
+    for (const existing of await Notifications.getAllScheduledNotificationsAsync()) {
+      if (!existing.identifier.startsWith(prefix)) continue;
+      if (existing.identifier === testId && permitted) continue;
+      const item = desired.get(existing.identifier);
+      if (
+        item &&
+        existing.content.title === item.title &&
+        existing.content.body === item.body
+      ) {
+        desired.delete(item.id);
+      } else {
+        await Notifications.cancelScheduledNotificationAsync(
+          existing.identifier,
+        );
+      }
+    }
+    for (const item of desired.values()) {
+      if (item.at <= Date.now()) continue;
+      await Notifications.scheduleNotificationAsync({
+        identifier: item.id,
+        content: { title: item.title, body: item.body, sound: "default" },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: item.at,
+          channelId,
+        },
+      });
+    }
+  });
+  queue = job.catch(() => {});
+  return job;
+}
+
+export function refreshReminders(db: SQLiteDatabase) {
+  void syncReminders(db).catch((error) =>
+    console.warn("Erro ao atualizar lembretes", error),
+  );
+}
+
+export async function scheduleReminderTest() {
+  if (!(await requestReminderPermission())) return false;
+  await Notifications.cancelScheduledNotificationAsync(testId);
+  await Notifications.scheduleNotificationAsync({
+    identifier: testId,
+    content: {
+      title: "Teste de notificação",
+      body: "Os lembretes do ExpanseTracker estão funcionando.",
+      sound: "default",
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: 10,
+      channelId,
+    },
+  });
+  return true;
+}

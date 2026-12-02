@@ -45,7 +45,7 @@ export const planningTableSql = `
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     description TEXT NOT NULL, category_id INTEGER, category_name TEXT NOT NULL,
     cents INTEGER NOT NULL, day INTEGER NOT NULL, next_date TEXT NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1
+    active INTEGER NOT NULL DEFAULT 1, last_posted_date TEXT
   );
   CREATE TABLE IF NOT EXISTS credit_cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
@@ -59,7 +59,10 @@ export const planningTableSql = `
   CREATE TABLE IF NOT EXISTS card_installments (
     id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id INTEGER NOT NULL,
     number INTEGER NOT NULL, due TEXT NOT NULL, cents INTEGER NOT NULL,
-    remaining INTEGER NOT NULL, UNIQUE (purchase_id, number)
+    remaining INTEGER NOT NULL, posted_at_due INTEGER NOT NULL DEFAULT 0, UNIQUE (purchase_id, number)
+  );
+  CREATE TABLE IF NOT EXISTS notification_preferences (
+    id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS card_installments_due ON card_installments (due) WHERE remaining > 0;
 `;
@@ -156,6 +159,7 @@ async function postDue(db: SQLiteDatabase, today: string) {
     );
     for (const plan of fixed) {
       let date = plan.next_date;
+      let posted = date;
       while (date <= today) {
         const detail = plan.description ? ` · ${plan.description}` : "";
         await book(
@@ -165,11 +169,13 @@ async function postDue(db: SQLiteDatabase, today: string) {
           plan.category_id,
           `[Fixo] ${plan.category_name}${detail}`,
         );
+        posted = date;
         date = monthDate(date, plan.day, 1);
       }
       await tx.runAsync(
-        "UPDATE fixed_plans SET next_date = ? WHERE id = ?",
+        "UPDATE fixed_plans SET next_date = ?, last_posted_date = ? WHERE id = ?",
         date,
+        posted,
         plan.id,
       );
     }
@@ -186,7 +192,7 @@ async function postDue(db: SQLiteDatabase, today: string) {
         installmentDescription(item, "Pagamento cartão"),
       );
       await tx.runAsync(
-        "UPDATE card_installments SET remaining = 0 WHERE id = ?",
+        "UPDATE card_installments SET remaining = 0, posted_at_due = 1 WHERE id = ?",
         item.id,
       );
     }

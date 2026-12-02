@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { StatusBar } from "expo-status-bar";
 import {
   SafeAreaProvider,
@@ -17,6 +18,7 @@ import {
 } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import {
+  AppState,
   Easing,
   Pressable,
   StyleSheet,
@@ -27,13 +29,15 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { SQLiteProvider } from "expo-sqlite";
+import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 
 import { lightTheme, darkTheme } from "./src/theme";
 import { CashFlowScreen } from "./src/screens/CashFlowScreen";
 import { FixedPlansScreen } from "./src/screens/FixedPlansScreen";
 import { CreditCardsScreen } from "./src/screens/CreditCardsScreen";
 import { CardPurchasesScreen } from "./src/screens/CardPurchasesScreen";
+import { NotificationsScreen } from "./src/screens/NotificationsScreen";
+import { refreshReminders } from "./src/notifications/reminders";
 import { ToolsScreen } from "./src/screens/ToolsScreen";
 import { TransactionDetailsScreen } from "./src/screens/TransactionDetailsScreen";
 import { HistoryScreen } from "./src/screens/HistoryScreen";
@@ -52,6 +56,7 @@ const Stack = createNativeStackNavigator<RootStackParams>();
 export type RootStackParams = {
   MainTabs: undefined;
   Settings: undefined;
+  Notifications: undefined;
   Tools: undefined;
   FixedPlans: undefined;
   CreditCards: undefined;
@@ -225,6 +230,14 @@ function MainTabs({
 }
 
 function AppContent() {
+  const db = useSQLiteContext();
+  useEffect(() => {
+    refreshReminders(db);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") refreshReminders(db);
+    });
+    return () => subscription.remove();
+  }, [db]);
   const { isThemeDark } = usePreferences();
   const theme = isThemeDark ? darkTheme : lightTheme;
 
@@ -255,6 +268,11 @@ function AppContent() {
             name="Settings"
             component={SettingsScreen}
             options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="Notifications"
+            component={NotificationsScreen}
+            options={{ title: "Notificações" }}
           />
           <Stack.Screen
             name="EntryTypePicker"
