@@ -10,6 +10,7 @@ export type FixedPlan = {
   day: number;
   next_date: string;
   active: number;
+  auto_confirm: number;
 };
 
 export type Card = {
@@ -45,7 +46,7 @@ export const planningTableSql = `
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     description TEXT NOT NULL, category_id INTEGER, category_name TEXT NOT NULL,
     cents INTEGER NOT NULL, day INTEGER NOT NULL, next_date TEXT NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1, last_posted_date TEXT
+    active INTEGER NOT NULL DEFAULT 1, last_posted_date TEXT, auto_confirm INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS credit_cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
@@ -61,6 +62,14 @@ export const planningTableSql = `
     number INTEGER NOT NULL, due TEXT NOT NULL, cents INTEGER NOT NULL,
     remaining INTEGER NOT NULL, posted_at_due INTEGER NOT NULL DEFAULT 0, UNIQUE (purchase_id, number)
   );
+  CREATE TABLE IF NOT EXISTS fixed_occurrences (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER NOT NULL,
+    due TEXT NOT NULL, cents INTEGER NOT NULL, description TEXT NOT NULL,
+    category_id INTEGER, confirmed INTEGER NOT NULL DEFAULT 0, UNIQUE(plan_id, due)
+  );
+  CREATE TABLE IF NOT EXISTS entry_origins (
+    entry_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source_id INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS notification_preferences (
     id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL
   );
@@ -68,6 +77,8 @@ export const planningTableSql = `
 `;
 
 export const resetPlanningSql = `
+  DELETE FROM entry_origins;
+  DELETE FROM fixed_occurrences;
   DELETE FROM card_installments;
   DELETE FROM card_purchases;
   DELETE FROM credit_cards;
@@ -103,14 +114,21 @@ async function book(
   day: string,
   categoryId: number | null,
   description: string,
+  origin: { kind: "fixed" | "installment"; id: number },
 ) {
-  await db.runAsync(
+  const entry = await db.runAsync(
     `INSERT INTO entries (description, category_id, date, value)
      VALUES (?, (SELECT id FROM categories WHERE id = ?), ?, ?)`,
     description,
     categoryId,
     `${day}T15:00:00.000Z`,
     cents / 100,
+  );
+  await db.runAsync(
+    "INSERT INTO entry_origins (entry_id, kind, source_id) VALUES (?, ?, ?)",
+    entry.lastInsertRowId,
+    origin.kind,
+    origin.id,
   );
   await db.runAsync(
     "UPDATE wallets SET value = ROUND(value + ?, 2) WHERE id = 1",
@@ -146,9 +164,7 @@ export function processDue(
 
 async function postDue(db: SQLiteDatabase, today: string) {
   const pending = await db.getFirstAsync(
-    `SELECT 1 FROM fixed_plans WHERE active = 1 AND next_date <= ?
-     UNION ALL SELECT 1 FROM card_installments WHERE remaining > 0 AND due <= ? LIMIT 1`,
-    today,
+    "SELECT 1 FROM fixed_plans WHERE active = 1 AND next_date <= ? LIMIT 1",
     today,
   );
   if (!pending) return;
@@ -162,13 +178,22 @@ async function postDue(db: SQLiteDatabase, today: string) {
       let posted = date;
       while (date <= today) {
         const detail = plan.description ? ` · ${plan.description}` : "";
-        await book(
-          tx,
-          plan.cents,
+        const description = `[Fixo] ${plan.category_name}${detail}`;
+        const occurrence = await tx.runAsync(
+          "INSERT OR IGNORE INTO fixed_occurrences (plan_id, due, cents, description, category_id, confirmed) VALUES (?, ?, ?, ?, ?, ?)",
+          plan.id,
           date,
+          plan.cents,
+          description,
           plan.category_id,
-          `[Fixo] ${plan.category_name}${detail}`,
+          plan.auto_confirm,
         );
+        if (occurrence.changes && plan.auto_confirm) {
+          await book(tx, plan.cents, date, plan.category_id, description, {
+            kind: "fixed",
+            id: occurrence.lastInsertRowId,
+          });
+        }
         posted = date;
         date = monthDate(date, plan.day, 1);
       }
@@ -177,23 +202,6 @@ async function postDue(db: SQLiteDatabase, today: string) {
         date,
         posted,
         plan.id,
-      );
-    }
-    const due = await tx.getAllAsync<Payable>(
-      `${payableQuery} AND i.due <= ? ORDER BY i.due, i.id`,
-      today,
-    );
-    for (const item of due) {
-      await book(
-        tx,
-        -item.remaining,
-        item.due,
-        item.category_id,
-        installmentDescription(item, "Pagamento cartão"),
-      );
-      await tx.runAsync(
-        "UPDATE card_installments SET remaining = 0, posted_at_due = 1 WHERE id = ?",
-        item.id,
       );
     }
   });
@@ -276,7 +284,11 @@ export async function advancePurchase(
         -paid,
         today,
         item.category_id,
-        installmentDescription(item, "Antecipação cartão"),
+        installmentDescription(
+          item,
+          item.due > today ? "Antecipação cartão" : "Pagamento cartão",
+        ),
+        { kind: "installment", id: item.id },
       );
       await tx.runAsync(
         "UPDATE card_installments SET remaining = remaining - ? WHERE id = ?",
@@ -288,26 +300,133 @@ export async function advancePurchase(
   });
 }
 
+export type Commitment = {
+  kind: "fixed" | "installment";
+  id: number;
+  due: string;
+  description: string;
+  cents: number;
+};
+
+export async function listCommitments(db: SQLiteDatabase, end: string) {
+  return db.getAllAsync<Commitment>(
+    `SELECT 'fixed' AS kind, id, due, description, cents
+       FROM fixed_occurrences WHERE confirmed = 0 AND due <= ?
+     UNION ALL
+     SELECT 'installment', i.id, i.due, p.description || ' · ' || c.name || ' · ' || i.number || '/' || p.installments,
+       -i.remaining
+       FROM card_installments i JOIN card_purchases p ON p.id = i.purchase_id
+       JOIN credit_cards c ON c.id = p.card_id
+       WHERE i.remaining > 0 AND i.due <= ?
+     ORDER BY due, kind, id`,
+    end,
+    end,
+  );
+}
+
+export async function confirmCommitment(
+  db: SQLiteDatabase,
+  item: Commitment,
+  amount: number,
+  day: string,
+) {
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    day > transactionDay(new Date()) ||
+    parseDay(day.split("-").reverse().join("/")) !== day
+  ) {
+    throw Error("Confira o valor e a data da confirmação.");
+  }
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    if (item.kind === "fixed") {
+      const fixed = await tx.getFirstAsync<
+        Commitment & { category_id: number | null }
+      >(
+        "SELECT cents, description, category_id FROM fixed_occurrences WHERE id = ? AND confirmed = 0",
+        item.id,
+      );
+      if (!fixed) throw Error("Este compromisso já foi confirmado.");
+      await book(
+        tx,
+        Math.sign(fixed.cents) * amount,
+        day,
+        fixed.category_id,
+        fixed.description,
+        item,
+      );
+      await tx.runAsync(
+        "UPDATE fixed_occurrences SET confirmed = 1 WHERE id = ?",
+        item.id,
+      );
+    } else {
+      const part = await tx.getFirstAsync<Payable>(
+        `${payableQuery} AND i.id = ?`,
+        item.id,
+      );
+      if (!part || part.remaining < amount)
+        throw Error("O valor excede o saldo pendente.");
+      await book(
+        tx,
+        -amount,
+        day,
+        part.category_id,
+        installmentDescription(
+          part,
+          day < part.due ? "Antecipação cartão" : "Pagamento cartão",
+        ),
+        item,
+      );
+      await tx.runAsync(
+        "UPDATE card_installments SET remaining = remaining - ? WHERE id = ?",
+        amount,
+        item.id,
+      );
+    }
+  });
+}
+
 export async function getForecast(
   db: SQLiteDatabase,
   today = transactionDay(new Date()),
 ) {
   const end = monthDate(today, 31);
-  const result = await db.getFirstAsync<{
-    income: number;
-    expenses: number;
-    cards: number;
-  }>(
-    `SELECT
-      COALESCE((SELECT SUM(cents) FROM fixed_plans WHERE active = 1 AND cents > 0 AND next_date BETWEEN ? AND ?), 0) AS income,
-      COALESCE((SELECT SUM(-cents) FROM fixed_plans WHERE active = 1 AND cents < 0 AND next_date BETWEEN ? AND ?), 0) AS expenses,
-      COALESCE((SELECT SUM(remaining) FROM card_installments WHERE due BETWEEN ? AND ?), 0) AS cards`,
-    today,
-    end,
-    today,
-    end,
-    today,
-    end,
-  );
-  return result ?? { income: 0, expenses: 0, cards: 0 };
+  const [pending, future] = await Promise.all([
+    listCommitments(db, end),
+    db.getAllAsync<FixedPlan>(
+      "SELECT * FROM fixed_plans WHERE active = 1 AND next_date BETWEEN ? AND ? ORDER BY next_date",
+      today,
+      end,
+    ),
+  ]);
+  const projection = [
+    ...pending,
+    ...future.map((plan) => ({
+      kind: "fixed" as const,
+      id: -plan.id,
+      due: plan.next_date,
+      description: plan.description || plan.category_name,
+      cents: plan.cents,
+    })),
+  ].sort((a, b) => a.due.localeCompare(b.due) || a.cents - b.cents);
+  const totals = {
+    income: 0,
+    expenses: 0,
+    cards: 0,
+    minimum: 0,
+    minimumDay: today,
+    upcoming: projection,
+  };
+  let running = 0;
+  for (const item of projection) {
+    if (item.kind === "installment") totals.cards -= item.cents;
+    else if (item.cents > 0) totals.income += item.cents;
+    else totals.expenses -= item.cents;
+    running += item.cents;
+    if (running < totals.minimum) {
+      totals.minimum = running;
+      totals.minimumDay = item.due < today ? today : item.due;
+    }
+  }
+  return totals;
 }

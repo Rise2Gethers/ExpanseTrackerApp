@@ -98,6 +98,11 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       const fixedColumns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(fixed_plans)",
       );
+      if (!fixedColumns.some(({ name }) => name === "auto_confirm")) {
+        await db.execAsync(
+          "ALTER TABLE fixed_plans ADD COLUMN auto_confirm INTEGER NOT NULL DEFAULT 0",
+        );
+      }
       if (!fixedColumns.some(({ name }) => name === "last_posted_date")) {
         await db.execAsync(
           "ALTER TABLE fixed_plans ADD COLUMN last_posted_date TEXT",

@@ -1,6 +1,6 @@
 {
   "name": "expense-tracker",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -8,7 +8,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "prepare": "husky",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "node --test tests/finance.test.cjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

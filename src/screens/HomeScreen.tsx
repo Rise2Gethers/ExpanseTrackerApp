@@ -1,6 +1,7 @@
+import { refreshReminders } from "../notifications/reminders";
 import React, { useCallback, useState } from "react";
 import { View, StyleSheet, FlatList, Alert, AppState } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import { Header } from "../components";
 import { TransactionRow } from "../components/TransactionRow";
 import {
@@ -9,7 +10,11 @@ import {
   type Transaction,
 } from "../database/transactions";
 import { getForecast, processDue } from "../database/planning";
-import { formatCurrency } from "../utils/transactionDates";
+import {
+  displayDay,
+  formatCurrency,
+  transactionDay,
+} from "../utils/transactionDates";
 import { useSQLiteContext } from "expo-sqlite";
 import type { MainTabParams, RootStackParams } from "../../App";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
@@ -29,11 +34,8 @@ export function HomeScreen({
   const database = useSQLiteContext();
   const [entries, setEntries] = useState<Transaction[]>([]);
   const [walletBalance, setWalletBalance] = useState(0);
-  const [forecast, setForecast] = useState({
-    income: 0,
-    expenses: 0,
-    cards: 0,
-  });
+  const [forecast, setForecast] =
+    useState<Awaited<ReturnType<typeof getForecast>>>();
   const [loadError, setLoadError] = useState(false);
 
   const fetchData = useCallback(async () => {
@@ -61,11 +63,14 @@ export function HomeScreen({
     const scheduled = /^\[(Fixo|Pagamento cartão|Antecipação cartão)\]/.test(
       description,
     );
+    const linked = transaction.origin && transaction.origin.kind !== "opening";
     Alert.alert(
-      "Remover lançamento",
-      scheduled
-        ? "O saldo será atualizado. A programação ou parcela mantém sua baixa."
-        : "Deseja remover este lançamento?",
+      linked ? "Desfazer confirmação?" : "Remover lançamento",
+      linked
+        ? "O compromisso voltará a ficar pendente."
+        : scheduled
+          ? "O saldo será atualizado. A programação ou parcela mantém sua baixa."
+          : "Deseja remover este lançamento?",
       [
         { text: "Cancelar", style: "cancel" },
         {
@@ -74,6 +79,7 @@ export function HomeScreen({
           onPress: async () => {
             try {
               await removeTransaction(database, id);
+              refreshReminders(database);
               await fetchData();
             } catch (error) {
               console.error("Erro ao remover:", error);
@@ -128,7 +134,7 @@ export function HomeScreen({
                   variant="labelMedium"
                   style={{ color: theme.colors.onSurfaceVariant }}
                 >
-                  Saldo atual
+                  Saldo registrado
                 </Text>
                 <Text
                   variant="headlineLarge"
@@ -142,7 +148,7 @@ export function HomeScreen({
                   {Math.abs(walletBalance).toFixed(2).replace(".", ",")}
                 </Text>
               </View>
-              {!loadError && (
+              {!loadError && forecast && (
                 <View
                   style={[
                     styles.projection,
@@ -153,7 +159,7 @@ export function HomeScreen({
                     variant="titleMedium"
                     style={{ color: theme.colors.onPrimaryContainer }}
                   >
-                    Previsão até o fim do mês
+                    Até o fim do mês
                   </Text>
                   <Text style={{ color: theme.colors.onPrimaryContainer }}>
                     A receber · {formatCurrency(forecast.income / 100)}
@@ -175,6 +181,55 @@ export function HomeScreen({
                           100,
                     )}
                   </Text>
+                  {forecast.minimum < 0 && (
+                    <Text style={{ color: theme.colors.onPrimaryContainer }}>
+                      Menor saldo previsto:{" "}
+                      {formatCurrency(walletBalance + forecast.minimum / 100)}{" "}
+                      em {displayDay(forecast.minimumDay)}
+                    </Text>
+                  )}
+                  <Button
+                    mode="contained-tonal"
+                    icon="calendar-check-outline"
+                    onPress={() => navigation.navigate("Commitments")}
+                  >
+                    Ver compromissos
+                  </Button>
+                </View>
+              )}
+              {!!forecast?.upcoming.length && (
+                <View
+                  style={[
+                    styles.projection,
+                    { backgroundColor: theme.colors.surface },
+                  ]}
+                >
+                  <Text variant="titleMedium">Próximos compromissos</Text>
+                  {forecast.upcoming.slice(0, 3).map((item) => (
+                    <View
+                      key={`${item.kind}:${item.id}`}
+                      style={{
+                        flexDirection: "row",
+                        gap: 10,
+                        alignItems: "center",
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text numberOfLines={1}>
+                          {item.description.replace(/^\[Fixo\] /, "")}
+                        </Text>
+                        <Text variant="bodySmall">
+                          {item.due < transactionDay(new Date())
+                            ? "Vencido · "
+                            : ""}
+                          {displayDay(item.due)}
+                        </Text>
+                      </View>
+                      <Text variant="labelLarge">
+                        {formatCurrency(item.cents / 100)}
+                      </Text>
+                    </View>
+                  ))}
                 </View>
               )}
               <Text

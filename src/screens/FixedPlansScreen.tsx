@@ -1,6 +1,12 @@
 import { useCallback, useState } from "react";
 import { Alert, ScrollView } from "react-native";
-import { Button, SegmentedButtons, Text, TextInput } from "react-native-paper";
+import {
+  Button,
+  Switch,
+  SegmentedButtons,
+  Text,
+  TextInput,
+} from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import {
   CategoryChoices,
@@ -23,6 +29,7 @@ type Draft = {
   value: string;
   day: string;
   income: string;
+  automatic: boolean;
   category: number | null;
 };
 const emptyDraft: Draft = {
@@ -30,6 +37,7 @@ const emptyDraft: Draft = {
   value: "",
   day: "1",
   income: "expense",
+  automatic: false,
   category: null,
 };
 
@@ -74,7 +82,13 @@ export function FixedPlansScreen() {
       await processDue(db);
       const today = transactionDay(new Date());
       const candidate = monthDate(today, day);
-      const current = plans.find((plan) => plan.id === editing);
+      const current =
+        editing === null
+          ? null
+          : await db.getFirstAsync<FixedPlan>(
+              "SELECT * FROM fixed_plans WHERE id = ?",
+              editing,
+            );
       const nextDate =
         candidate < today ||
         (current && candidate.slice(0, 7) < current.next_date.slice(0, 7))
@@ -87,15 +101,16 @@ export function FixedPlansScreen() {
         cents * (category.is_income ? 1 : -1),
         day,
         nextDate,
+        Number(draft.automatic),
       ] as const;
       if (editing === null) {
         await db.runAsync(
-          "INSERT INTO fixed_plans (description, category_id, category_name, cents, day, next_date) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO fixed_plans (description, category_id, category_name, cents, day, next_date, auto_confirm) VALUES (?, ?, ?, ?, ?, ?, ?)",
           ...args,
         );
       } else {
         await db.runAsync(
-          "UPDATE fixed_plans SET description = ?, category_id = ?, category_name = ?, cents = ?, day = ?, next_date = ? WHERE id = ?",
+          "UPDATE fixed_plans SET description = ?, category_id = ?, category_name = ?, cents = ?, day = ?, next_date = ?, auto_confirm = ? WHERE id = ?",
           ...args,
           editing,
         );
@@ -185,6 +200,12 @@ export function FixedPlansScreen() {
             selected={draft.category}
             onChange={(category) => setDraft({ ...draft, category })}
           />
+          <Text variant="labelLarge">Confirmar automaticamente na data</Text>
+          <Switch
+            accessibilityLabel="Confirmar automaticamente na data"
+            value={draft.automatic}
+            onValueChange={(automatic) => setDraft({ ...draft, automatic })}
+          />
           <FormActions
             busy={busy}
             onCancel={() => setDraft(null)}
@@ -217,6 +238,7 @@ export function FixedPlansScreen() {
                 day: String(plan.day),
                 income: plan.cents > 0 ? "income" : "expense",
                 category: plan.category_id,
+                automatic: !!plan.auto_confirm,
               });
             }}
           >

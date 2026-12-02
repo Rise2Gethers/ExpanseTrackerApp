@@ -184,6 +184,10 @@ export default function ManageCategoriesScreen() {
                   "UPDATE card_purchases SET category_id = NULL WHERE category_id = ?",
                   cat.id,
                 );
+                await transaction.runAsync(
+                  "UPDATE fixed_occurrences SET category_id = NULL WHERE category_id = ?",
+                  cat.id,
+                );
                 const tx = drizzle(transaction);
                 await tx
                   .update(schema.entry)

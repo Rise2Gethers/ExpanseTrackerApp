@@ -27,3 +27,9 @@ export const wallet = sqliteTable("wallets", {
   id: integer("id").primaryKey(),
   value: real("value").notNull(),
 });
+
+export const entryOrigin = sqliteTable("entry_origins", {
+  entryId: integer("entry_id").primaryKey(),
+  kind: text("kind", { enum: ["fixed", "installment", "opening"] }).notNull(),
+  sourceId: integer("source_id").notNull(),
+});

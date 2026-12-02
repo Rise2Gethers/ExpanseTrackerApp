@@ -19,7 +19,8 @@ export function summarizeCashFlow(
   let income = 0;
   let expenses = 0;
 
-  for (const { entry } of transactions) {
+  for (const { entry, origin } of transactions) {
+    if (origin?.kind === "opening") continue;
     if (!matchesRange(entry.date, range)) continue;
     const day = transactionDay(entry.date);
     if (!day) continue;

@@ -1,13 +1,19 @@
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
-import { category, entry, wallet } from "./schemas/productSchema";
+import { category, entry, entryOrigin, wallet } from "./schemas/productSchema";
 
 function transactionQuery(database: SQLiteDatabase) {
   return drizzle(database)
-    .select({ entry, categoryName: category.name, icon: category.icon })
+    .select({
+      entry,
+      categoryName: category.name,
+      icon: category.icon,
+      origin: entryOrigin,
+    })
     .from(entry)
     .leftJoin(category, eq(entry.categoryId, category.id))
+    .leftJoin(entryOrigin, eq(entry.id, entryOrigin.entryId))
     .$dynamic();
 }
 
@@ -37,9 +43,30 @@ export async function removeTransactions(
     const db = drizzle(transaction);
     let removedCents = 0;
     for (let offset = 0; offset < ids.length; offset += 300) {
+      const chunk = ids.slice(offset, offset + 300);
+      const linked = await db
+        .select({ origin: entryOrigin, value: entry.value })
+        .from(entryOrigin)
+        .innerJoin(entry, eq(entry.id, entryOrigin.entryId))
+        .where(inArray(entryOrigin.entryId, chunk));
+      for (const { origin, value } of linked) {
+        if (origin.kind === "fixed") {
+          await transaction.runAsync(
+            "UPDATE fixed_occurrences SET confirmed = 0 WHERE id = ?",
+            origin.sourceId,
+          );
+        } else if (origin.kind === "installment") {
+          await transaction.runAsync(
+            "UPDATE card_installments SET remaining = remaining + ?, posted_at_due = 0 WHERE id = ?",
+            Math.round(Math.abs(value) * 100),
+            origin.sourceId,
+          );
+        }
+      }
+      await db.delete(entryOrigin).where(inArray(entryOrigin.entryId, chunk));
       const removed = await db
         .delete(entry)
-        .where(inArray(entry.id, ids.slice(offset, offset + 300)))
+        .where(inArray(entry.id, chunk))
         .returning({ value: entry.value });
       for (const row of removed) removedCents += Math.round(row.value * 100);
     }
@@ -52,4 +79,79 @@ export async function removeTransactions(
 
 export function removeTransaction(database: SQLiteDatabase, id: number) {
   return removeTransactions(database, [id]);
+}
+
+export async function editManualTransaction(
+  database: SQLiteDatabase,
+  id: number,
+  description: string,
+  cents: number,
+  date: string,
+) {
+  if (!Number.isSafeInteger(cents) || cents <= 0)
+    throw Error("Informe um valor válido.");
+  await database.withExclusiveTransactionAsync(async (tx) => {
+    const db = drizzle(tx);
+    const current = await getTransaction(tx, id);
+    if (
+      !current ||
+      current.origin ||
+      /^\[(Fixo|Pagamento cartão|Antecipação cartão)\]/.test(
+        current.entry.description,
+      )
+    ) {
+      throw Error("Este lançamento precisa ser ajustado na origem.");
+    }
+    const value = (current.entry.value < 0 ? -cents : cents) / 100;
+    await db
+      .update(entry)
+      .set({ value, description, date })
+      .where(eq(entry.id, id));
+    await db
+      .update(wallet)
+      .set({
+        value: sql`ROUND(${wallet.value} + ${value - current.entry.value}, 2)`,
+      })
+      .where(eq(wallet.id, 1));
+  });
+}
+
+export async function getOpeningBalance(database: SQLiteDatabase) {
+  return database.getFirstAsync<{ id: number; value: number; date: string }>(
+    "SELECT e.id, e.value, e.date FROM entries e JOIN entry_origins o ON o.entry_id = e.id WHERE o.kind = 'opening'",
+  );
+}
+
+export async function setOpeningBalance(
+  database: SQLiteDatabase,
+  cents: number,
+  date: string,
+) {
+  if (!Number.isSafeInteger(cents)) throw Error("Informe um saldo válido.");
+  await database.withExclusiveTransactionAsync(async (tx) => {
+    const current = await getOpeningBalance(tx);
+    const value = cents / 100;
+    if (current) {
+      await tx.runAsync(
+        "UPDATE entries SET value = ?, date = ? WHERE id = ?",
+        value,
+        date,
+        current.id,
+      );
+    } else {
+      const record = await tx.runAsync(
+        "INSERT INTO entries (description, date, value) VALUES ('Saldo inicial', ?, ?)",
+        date,
+        value,
+      );
+      await tx.runAsync(
+        "INSERT INTO entry_origins (entry_id, kind, source_id) VALUES (?, 'opening', 0)",
+        record.lastInsertRowId,
+      );
+    }
+    await tx.runAsync(
+      "UPDATE wallets SET value = ROUND(value + ?, 2) WHERE id = 1",
+      value - (current?.value ?? 0),
+    );
+  });
 }

@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, ScrollView, StyleSheet } from "react-native";
 import {
   ActivityIndicator,
+  Button,
+  TextInput,
   Icon,
   Surface,
   Text,
@@ -9,15 +11,30 @@ import {
 } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { getTransaction, type Transaction } from "../database/transactions";
 import {
+  editManualTransaction,
+  getTransaction,
+  removeTransaction,
+  type Transaction,
+} from "../database/transactions";
+import {
+  displayDay,
+  transactionDay,
   formatCurrency,
   formatTransactionDate,
 } from "../utils/transactionDates";
+import {
+  FormActions,
+  MoneyField,
+  parseCents,
+} from "../components/PlanningForm";
+import { parseDay } from "../database/planning";
+import { refreshReminders } from "../notifications/reminders";
 import type { RootStackParams } from "../../App";
 
 export function TransactionDetailsScreen({
   route,
+  navigation,
 }: NativeStackScreenProps<RootStackParams, "TransactionDetails">) {
   const database = useSQLiteContext();
   const theme = useTheme();
@@ -26,6 +43,87 @@ export function TransactionDetailsScreen({
     "loading",
   );
   const { id } = route.params;
+
+  const [draft, setDraft] = useState<{
+    description: string;
+    value: string;
+    date: string;
+  }>();
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const kind = transaction?.origin?.kind;
+  const canEdit =
+    transaction &&
+    !kind &&
+    !/^\[(Fixo|Pagamento cartão|Antecipação cartão)\]/.test(
+      transaction.entry.description,
+    );
+
+  async function change(operation: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      await operation();
+    } catch (error) {
+      Alert.alert(
+        "Não foi possível concluir",
+        error instanceof Error ? error.message : "Tente novamente.",
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  function confirmUndo() {
+    Alert.alert(
+      "Desfazer confirmação?",
+      "O saldo será estornado e o compromisso voltará a ficar pendente.",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Desfazer",
+          style: "destructive",
+          onPress: () => {
+            void change(async () => {
+              await removeTransaction(database, id);
+              refreshReminders(database);
+              navigation.goBack();
+            });
+          },
+        },
+      ],
+    );
+  }
+
+  function saveEdit() {
+    if (!draft || !transaction) return;
+    const cents = parseCents(draft.value);
+    const day = parseDay(draft.date);
+    if (!day || day > transactionDay(new Date()) || !cents) {
+      Alert.alert(
+        "Confira o lançamento",
+        "Informe um valor positivo e a data em DD/MM/AAAA, até hoje.",
+      );
+      return;
+    }
+    const date =
+      day === transactionDay(transaction.entry.date)
+        ? transaction.entry.date
+        : `${day}T15:00:00.000Z`;
+    void change(async () => {
+      await editManualTransaction(
+        database,
+        id,
+        draft.description.trim(),
+        cents,
+        date,
+      );
+      setTransaction(await getTransaction(database, id));
+      setDraft(undefined);
+    });
+  }
 
   useEffect(() => {
     let active = true;
@@ -45,7 +143,10 @@ export function TransactionDetailsScreen({
   }, [database, id]);
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.content}
+    >
       {status === "loading" && <ActivityIndicator />}
       {status === "error" && (
         <Text>Não foi possível carregar o lançamento.</Text>
@@ -59,19 +160,80 @@ export function TransactionDetailsScreen({
               color={theme.colors.primary}
             />
             <Text variant="titleLarge">
-              {transaction.categoryName ?? "Sem categoria"}
+              {kind === "opening"
+                ? "Saldo inicial"
+                : (transaction.categoryName ?? "Sem categoria")}
             </Text>
             <Text variant="headlineMedium">
               {formatCurrency(transaction.entry.value)}
             </Text>
             <Text>
-              {transaction.entry.value >= 0 ? "Receita" : "Despesa"} ·{" "}
-              {formatTransactionDate(transaction.entry.date)}
+              {kind === "opening"
+                ? "Ajuste de abertura"
+                : transaction.entry.value >= 0
+                  ? "Receita"
+                  : "Despesa"}{" "}
+              · {formatTransactionDate(transaction.entry.date)}
             </Text>
             <Text variant="labelLarge">Descrição</Text>
             <Text selectable>
               {transaction.entry.description.trim() || "Sem descrição"}
             </Text>
+            {canEdit &&
+              (draft ? (
+                <>
+                  <MoneyField
+                    value={draft.value}
+                    onChangeText={(value) => setDraft({ ...draft, value })}
+                  />
+                  <TextInput
+                    mode="outlined"
+                    label="Data (DD/MM/AAAA)"
+                    value={draft.date}
+                    onChangeText={(date) => setDraft({ ...draft, date })}
+                  />
+                  <TextInput
+                    mode="outlined"
+                    label="Descrição"
+                    value={draft.description}
+                    onChangeText={(description) =>
+                      setDraft({ ...draft, description })
+                    }
+                  />
+                  <FormActions
+                    busy={busy}
+                    onSave={saveEdit}
+                    onCancel={() => setDraft(undefined)}
+                  />
+                </>
+              ) : (
+                <Button
+                  mode="contained-tonal"
+                  icon="pencil-outline"
+                  onPress={() =>
+                    setDraft({
+                      description: transaction.entry.description,
+                      value: Math.abs(transaction.entry.value)
+                        .toFixed(2)
+                        .replace(".", ","),
+                      date: displayDay(transactionDay(transaction.entry.date)),
+                    })
+                  }
+                >
+                  Editar lançamento
+                </Button>
+              ))}
+            {(kind === "fixed" || kind === "installment") && (
+              <Button
+                mode="outlined"
+                icon="undo"
+                disabled={busy}
+                loading={busy}
+                onPress={confirmUndo}
+              >
+                Desfazer confirmação
+              </Button>
+            )}
           </Surface>
         ) : (
           <Text>Lançamento não encontrado.</Text>

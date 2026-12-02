@@ -117,6 +117,13 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           />
 
           <List.Item
+            title="Saldo inicial"
+            description="Defina o saldo antes dos primeiros lançamentos"
+            left={(props) => <List.Icon {...props} icon="wallet-outline" />}
+            right={(props) => <List.Icon {...props} icon="chevron-right" />}
+            onPress={() => navigation.navigate("OpeningBalance")}
+          />
+          <List.Item
             title="Categorias"
             description="Gerenciar categorias de gastos"
             left={(props) => <List.Icon {...props} icon="shape-outline" />}

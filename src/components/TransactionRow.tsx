@@ -20,7 +20,11 @@ export function TransactionRow({
   const date = formatTransactionDate(entry.date);
   return (
     <TransactionItem
-      title={categoryName ?? tag ?? "Sem categoria"}
+      title={
+        transaction.origin?.kind === "opening"
+          ? "Saldo inicial"
+          : (categoryName ?? tag ?? "Sem categoria")
+      }
       date={tag ? `${date} · ${tag}` : date}
       amount={Math.abs(entry.value)}
       type={entry.value >= 0 ? "income" : "outcome"}

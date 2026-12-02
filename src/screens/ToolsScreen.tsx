@@ -10,6 +10,15 @@ export function ToolsScreen({
     <ScrollView contentContainerStyle={styles.content}>
       <Surface style={styles.card}>
         <List.Item
+          title="Compromissos"
+          description="Confirme pagamentos e recebimentos"
+          left={(props) => (
+            <List.Icon {...props} icon="calendar-check-outline" />
+          )}
+          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          onPress={() => navigation.navigate("Commitments")}
+        />
+        <List.Item
           title="Valores fixos"
           description="Programe receitas e despesas mensais"
           left={(props) => <List.Icon {...props} icon="calendar-sync" />}

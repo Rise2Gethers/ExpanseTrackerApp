@@ -97,7 +97,12 @@ async function upcomingReminders(db: SQLiteDatabase, now = new Date()) {
   const end = limit.toISOString().slice(0, 10);
   const [plans, bills] = await Promise.all([
     db.getAllAsync<FixedReminder>(
-      "SELECT id, day, cents, description, category_name, next_date, last_posted_date FROM fixed_plans WHERE active = 1 AND next_date <= ?",
+      `SELECT p.id, p.day, p.cents, p.description, p.category_name, p.next_date,
+         CASE WHEN p.auto_confirm = 0 AND EXISTS (
+           SELECT 1 FROM fixed_occurrences o WHERE o.plan_id = p.id
+           AND o.due = p.last_posted_date AND o.confirmed = 1
+         ) THEN NULL ELSE p.last_posted_date END AS last_posted_date
+       FROM fixed_plans p WHERE p.active = 1 AND p.next_date <= ?`,
       end,
     ),
     db.getAllAsync<{ id: number; name: string; due: string }>(

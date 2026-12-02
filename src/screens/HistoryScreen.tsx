@@ -1,3 +1,4 @@
+import { refreshReminders } from "../notifications/reminders";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, StyleSheet, View } from "react-native";
 import {
@@ -115,6 +116,10 @@ export function HistoryScreen({
   function confirmDelete() {
     if (!selected?.size || deleteLock.current) return;
     const ids = [...selected];
+    const linked = transactions.some(
+      ({ entry, origin }) =>
+        origin && origin.kind !== "opening" && selected.has(entry.id),
+    );
     const scheduled = transactions.some(
       ({ entry }) =>
         selected.has(entry.id) &&
@@ -126,9 +131,11 @@ export function HistoryScreen({
       ids.length === 1 ? "1 lançamento" : `${ids.length} lançamentos`;
     Alert.alert(
       `Excluir ${count}?`,
-      scheduled
-        ? "O saldo será atualizado. As programações e parcelas mantêm suas baixas."
-        : "O saldo será atualizado automaticamente.",
+      linked
+        ? "Os compromissos vinculados voltarão a ficar pendentes."
+        : scheduled
+          ? "O saldo será atualizado. As programações e parcelas mantêm suas baixas."
+          : "O saldo será atualizado automaticamente.",
       [
         { text: "Cancelar", style: "cancel" },
         {
@@ -140,6 +147,7 @@ export function HistoryScreen({
             setDeleting(true);
             try {
               await removeTransactions(database, ids);
+              refreshReminders(database);
               const deleted = new Set(ids);
               setTransactions((current) =>
                 current.filter(({ entry }) => !deleted.has(entry.id)),
