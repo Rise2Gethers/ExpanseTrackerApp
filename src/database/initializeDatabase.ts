@@ -107,13 +107,6 @@ export async function initializeDatabase(db: SQLiteDatabase) {
         await db.execAsync(
           "ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT 'dots-horizontal'",
         );
-        for (const category of NATIVE_CATEGORIES) {
-          await db.runAsync(
-            "UPDATE categories SET icon = ? WHERE name = ?",
-            category.icon,
-            category.name,
-          );
-        }
       }
       if (!names.has("created_at")) {
         await db.execAsync(
@@ -124,24 +117,34 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       const version = await db.getFirstAsync<{ user_version: number }>(
         "PRAGMA user_version",
       );
-      if (version?.user_version === 0) {
+      // Recupera as categorias padrão uma vez, inclusive em bancos já inicializados.
+      if ((version?.user_version ?? 0) < 2) {
         for (const category of NATIVE_CATEGORIES) {
-          const existing = await db.getFirstAsync(
-            "SELECT id FROM categories WHERE name = ?",
+          const isIncome = Number(category.isIncome);
+          await db.runAsync(
+            `INSERT INTO categories (name, color, is_income, icon, created_at)
+             SELECT ?, ?, ?, ?, ?
+             WHERE NOT EXISTS (
+               SELECT 1 FROM categories WHERE name = ? AND is_income = ?
+             )`,
             category.name,
+            category.color,
+            isIncome,
+            category.icon,
+            category.createdAt,
+            category.name,
+            isIncome,
           );
-          if (!existing) {
-            await db.runAsync(
-              "INSERT INTO categories (name, color, is_income, icon, created_at) VALUES (?, ?, ?, ?, ?)",
-              category.name,
-              category.color,
-              Number(category.isIncome),
-              category.icon,
-              category.createdAt,
-            );
-          }
+          await db.runAsync(
+            `UPDATE categories SET icon = ?
+             WHERE name = ? AND is_income = ? AND created_at = ''
+               AND icon = 'dots-horizontal'`,
+            category.icon,
+            category.name,
+            isIncome,
+          );
         }
-        await db.execAsync("PRAGMA user_version = 1");
+        await db.execAsync("PRAGMA user_version = 2");
       }
 
       await db.execAsync(
