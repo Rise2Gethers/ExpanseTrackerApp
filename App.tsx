@@ -1,11 +1,13 @@
 import { StatusBar } from "expo-status-bar";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useState } from "react";
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import {
   Button,
   Icon,
-  Menu,
   PaperProvider,
+  Surface,
   useTheme,
 } from "react-native-paper";
 import {
@@ -14,8 +16,11 @@ import {
   NavigationContainer,
 } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { Pressable } from "react-native";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { Pressable, StyleSheet, View } from "react-native";
+import {
+  createNativeStackNavigator,
+  type NativeStackScreenProps,
+} from "@react-navigation/native-stack";
 import { SQLiteProvider } from "expo-sqlite";
 
 import { lightTheme, darkTheme } from "./src/theme";
@@ -35,6 +40,7 @@ const Stack = createNativeStackNavigator<RootStackParams>();
 export type RootStackParams = {
   MainTabs: undefined;
   Settings: undefined;
+  EntryTypePicker: undefined;
   NewEntryScreen: { type: "income" | "expense" };
   ManageCategories: undefined;
 };
@@ -44,19 +50,66 @@ function LaunchPlaceholder() {
   return null;
 }
 
+function EntryTypePicker({
+  navigation,
+}: NativeStackScreenProps<RootStackParams, "EntryTypePicker">) {
+  const theme = useTheme();
+  const { bottom } = useSafeAreaInsets();
+
+  return (
+    <View style={[styles.pickerOverlay, { paddingBottom: bottom + 52 }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Fechar opções de lançamento"
+        onPress={() => navigation.goBack()}
+        style={StyleSheet.absoluteFill}
+      />
+      <Surface style={styles.picker}>
+        <Button
+          mode="contained"
+          icon="arrow-down"
+          buttonColor="#17663D"
+          textColor="#FFFFFF"
+          onPress={() =>
+            navigation.replace("NewEntryScreen", { type: "income" })
+          }
+        >
+          Receita
+        </Button>
+        <Button
+          mode="contained"
+          icon="arrow-up"
+          buttonColor={theme.colors.errorContainer}
+          textColor={theme.colors.onErrorContainer}
+          onPress={() =>
+            navigation.replace("NewEntryScreen", { type: "expense" })
+          }
+        >
+          Despesa
+        </Button>
+      </Surface>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  pickerOverlay: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(0,0,0,0.18)",
+  },
+  picker: {
+    padding: 8,
+    gap: 8,
+    borderRadius: 18,
+  },
+});
+
 function MainTabs({
   navigation,
-}: import("@react-navigation/native-stack").NativeStackScreenProps<
-  RootStackParams,
-  "MainTabs"
->) {
+}: NativeStackScreenProps<RootStackParams, "MainTabs">) {
   const theme = useTheme();
-  const [showEntryMenu, setShowEntryMenu] = useState(false);
-
-  function openEntry(type: RootStackParams["NewEntryScreen"]["type"]) {
-    setShowEntryMenu(false);
-    navigation.navigate("NewEntryScreen", { type });
-  }
 
   return (
     <Tabs.Navigator
@@ -87,54 +140,22 @@ function MainTabs({
         options={{
           title: "Novo lançamento",
           tabBarButton: () => (
-            <Menu
-              visible={showEntryMenu}
-              onDismiss={() => setShowEntryMenu(false)}
-              anchorPosition="top"
-              anchor={
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Novo lançamento"
-                  accessibilityState={{ expanded: showEntryMenu }}
-                  onPress={() => setShowEntryMenu(true)}
-                  style={{
-                    alignSelf: "center",
-                    width: 52,
-                    height: 46,
-                    borderRadius: 23,
-                    backgroundColor: theme.colors.primary,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Icon
-                    source="plus"
-                    color={theme.colors.onPrimary}
-                    size={28}
-                  />
-                </Pressable>
-              }
-              contentStyle={{ padding: 8, gap: 8, borderRadius: 18 }}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Novo lançamento"
+              onPress={() => navigation.navigate("EntryTypePicker")}
+              style={{
+                alignSelf: "center",
+                width: 52,
+                height: 46,
+                borderRadius: 23,
+                backgroundColor: theme.colors.primary,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
             >
-              <Button
-                mode="contained"
-                icon="arrow-down"
-                buttonColor="#17663D"
-                textColor="#FFFFFF"
-                onPress={() => openEntry("income")}
-              >
-                Receita
-              </Button>
-              <Button
-                mode="contained"
-                icon="arrow-up"
-                buttonColor={theme.colors.errorContainer}
-                textColor={theme.colors.onErrorContainer}
-                onPress={() => openEntry("expense")}
-              >
-                Despesa
-              </Button>
-            </Menu>
+              <Icon source="plus" color={theme.colors.onPrimary} size={28} />
+            </Pressable>
           ),
         }}
       />
@@ -183,6 +204,15 @@ function AppContent() {
             name="Settings"
             component={SettingsScreen}
             options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="EntryTypePicker"
+            component={EntryTypePicker}
+            options={{
+              headerShown: false,
+              presentation: "transparentModal",
+              animation: "fade",
+            }}
           />
           <Stack.Screen
             name="NewEntryScreen"
