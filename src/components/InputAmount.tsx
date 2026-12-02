@@ -14,8 +14,9 @@ export const InputAmount = ({ value, onChangeValue }: InputAmountProps) => {
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.surface }]}>
       <CurrencyInput
-        value={value}
-        onChangeValue={onChangeValue}
+        value={value === 0 ? null : value}
+        onChangeValue={(nextValue) => onChangeValue(nextValue ?? 0)}
+        minValue={0}
         prefix="R$ "
         delimiter="."
         separator=","
