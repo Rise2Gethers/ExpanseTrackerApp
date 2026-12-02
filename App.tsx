@@ -144,16 +144,22 @@ function MainTabs({
           sceneStyle: {
             transform: [
               {
-                // O Histórico está à esquerda na barra, mas entra pela direita.
                 translateX: current.progress.interpolate({
                   inputRange: [-1, 0, 1],
-                  outputRange: [width, 0, -width],
+                  outputRange: [-width, 0, width],
                 }),
               },
             ],
           },
         }),
-        tabBarActiveTintColor: theme.colors.primary,
+        tabBarActiveTintColor: "#FFFFFF",
+        tabBarActiveBackgroundColor: theme.dark ? "#2458A6" : "#215AC4",
+        tabBarItemStyle: {
+          borderRadius: 14,
+          marginHorizontal: 8,
+          overflow: "hidden",
+        },
+        tabBarLabelStyle: { fontWeight: "700" },
         tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
         tabBarStyle: {
           backgroundColor: theme.colors.surface,
