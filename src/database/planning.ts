@@ -108,7 +108,8 @@ export function invoiceClosingDate(month: string, card: Card) {
 export function suggestFirstDue(purchaseDate: string, card: Card) {
   for (const offset of [0, 1]) {
     const due = monthDate(purchaseDate, card.due_day, offset);
-    if (purchaseDate < (invoiceClosingDate(due, card) ?? due)) return due;
+    const closing = invoiceClosingDate(due, card);
+    if (closing ? purchaseDate <= closing : purchaseDate < due) return due;
   }
   return monthDate(purchaseDate, card.due_day, 2);
 }
@@ -229,7 +230,7 @@ export async function savePurchase(
   db: SQLiteDatabase,
   purchase: Omit<Purchase, "id"> & {
     categoryId: number | null;
-    firstDue: string;
+    firstDue?: string;
   },
 ) {
   await db.withExclusiveTransactionAsync(async (tx) => {
@@ -238,8 +239,10 @@ export async function savePurchase(
       purchase.card_id,
     );
     if (!card) throw Error("Cartão não encontrado.");
+    const firstDue =
+      purchase.firstDue ?? suggestFirstDue(purchase.purchase_date, card);
     if (
-      purchase.firstDue < purchase.purchase_date ||
+      firstDue < purchase.purchase_date ||
       purchase.installments < 1 ||
       purchase.installments > 120 ||
       purchase.cents < purchase.installments
@@ -259,9 +262,7 @@ export async function savePurchase(
     const remainder = purchase.cents % purchase.installments;
     for (let index = 0; index < purchase.installments; index++) {
       const due =
-        index === 0
-          ? purchase.firstDue
-          : monthDate(purchase.firstDue, card.due_day, index);
+        index === 0 ? firstDue : monthDate(firstDue, card.due_day, index);
       const cents = base + Number(index < remainder);
       await tx.runAsync(
         "INSERT INTO card_installments (purchase_id, number, due, cents, remaining) VALUES (?, ?, ?, ?, ?)",

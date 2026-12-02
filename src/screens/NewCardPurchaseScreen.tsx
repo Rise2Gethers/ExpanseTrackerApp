@@ -89,7 +89,7 @@ export function NewCardPurchaseScreen({
         purchase_date: purchaseDate,
         cents,
         installments,
-        firstDue,
+        firstDue: monthOffset ? firstDue : undefined,
         categoryId,
       });
       navigation.goBack();
@@ -158,7 +158,10 @@ export function NewCardPurchaseScreen({
             }}
           />
           <Text variant="labelLarge">
-            Primeira fatura · {displayDay(firstDue)}
+            {monthOffset
+              ? "Primeira fatura ajustada"
+              : "Primeira fatura automática"}{" "}
+            · {displayDay(firstDue)}
           </Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
             <Button
