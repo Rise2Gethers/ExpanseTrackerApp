@@ -1,4 +1,19 @@
-import * as Notifications from "expo-notifications";
+// O ponto de entrada do SDK 54 inicializa o registro de push remoto.
+import cancelScheduledNotificationAsync from "expo-notifications/build/cancelScheduledNotificationAsync";
+import getAllScheduledNotificationsAsync from "expo-notifications/build/getAllScheduledNotificationsAsync";
+import scheduleNotificationAsync from "expo-notifications/build/scheduleNotificationAsync";
+import setNotificationChannelAsync from "expo-notifications/build/setNotificationChannelAsync";
+import { AndroidImportance } from "expo-notifications/build/NotificationChannelManager.types";
+import {
+  getPermissionsAsync,
+  requestPermissionsAsync,
+} from "expo-notifications/build/NotificationPermissions";
+import {
+  IosAuthorizationStatus,
+  type NotificationPermissionsStatus,
+} from "expo-notifications/build/NotificationPermissions.types";
+import { setNotificationHandler } from "expo-notifications/build/NotificationsHandler";
+import { SchedulableTriggerInputTypes } from "expo-notifications/build/Notifications.types";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { Platform } from "react-native";
 import { monthDate } from "../database/planning";
@@ -10,7 +25,7 @@ const testId = `${prefix}test`;
 const supported = Platform.OS === "android" || Platform.OS === "ios";
 
 if (supported) {
-  Notifications.setNotificationHandler({
+  setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
       shouldShowList: true,
@@ -22,27 +37,25 @@ if (supported) {
 
 async function channel() {
   if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync(channelId, {
+    await setNotificationChannelAsync(channelId, {
       name: "Lembretes financeiros",
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
     });
   }
 }
 
-function allowed(permissions: Notifications.NotificationPermissionsStatus) {
+function allowed(permissions: NotificationPermissionsStatus) {
   return (
     permissions.granted ||
-    permissions.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
+    permissions.ios?.status === IosAuthorizationStatus.PROVISIONAL
   );
 }
 
 export async function requestReminderPermission() {
   if (!supported) return false;
   await channel();
-  const current = await Notifications.getPermissionsAsync();
-  return (
-    allowed(current) || allowed(await Notifications.requestPermissionsAsync())
-  );
+  const current = await getPermissionsAsync();
+  return allowed(current) || allowed(await requestPermissionsAsync());
 }
 
 export async function getReminderSettings(db: SQLiteDatabase) {
@@ -51,7 +64,7 @@ export async function getReminderSettings(db: SQLiteDatabase) {
   );
   return {
     enabled: saved?.enabled === 1,
-    permitted: supported && allowed(await Notifications.getPermissionsAsync()),
+    permitted: supported && allowed(await getPermissionsAsync()),
   };
 }
 
@@ -152,7 +165,7 @@ export function syncReminders(db: SQLiteDatabase) {
         item,
       ]),
     );
-    for (const existing of await Notifications.getAllScheduledNotificationsAsync()) {
+    for (const existing of await getAllScheduledNotificationsAsync()) {
       if (!existing.identifier.startsWith(prefix)) continue;
       if (existing.identifier === testId && permitted) continue;
       const item = desired.get(existing.identifier);
@@ -163,18 +176,16 @@ export function syncReminders(db: SQLiteDatabase) {
       ) {
         desired.delete(item.id);
       } else {
-        await Notifications.cancelScheduledNotificationAsync(
-          existing.identifier,
-        );
+        await cancelScheduledNotificationAsync(existing.identifier);
       }
     }
     for (const item of desired.values()) {
       if (item.at <= Date.now()) continue;
-      await Notifications.scheduleNotificationAsync({
+      await scheduleNotificationAsync({
         identifier: item.id,
         content: { title: item.title, body: item.body, sound: "default" },
         trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          type: SchedulableTriggerInputTypes.DATE,
           date: item.at,
           channelId,
         },
@@ -193,8 +204,8 @@ export function refreshReminders(db: SQLiteDatabase) {
 
 export async function scheduleReminderTest() {
   if (!(await requestReminderPermission())) return false;
-  await Notifications.cancelScheduledNotificationAsync(testId);
-  await Notifications.scheduleNotificationAsync({
+  await cancelScheduledNotificationAsync(testId);
+  await scheduleNotificationAsync({
     identifier: testId,
     content: {
       title: "Teste de notificação",
@@ -202,7 +213,7 @@ export async function scheduleReminderTest() {
       sound: "default",
     },
     trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      type: SchedulableTriggerInputTypes.TIME_INTERVAL,
       seconds: 10,
       channelId,
     },
