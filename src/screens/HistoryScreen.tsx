@@ -61,7 +61,7 @@ export function HistoryScreen({
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      setStatus("loading");
+      setStatus((current) => (current === "loaded" ? current : "loading"));
       listTransactions(database)
         .then((result) => {
           if (!active) return;
@@ -70,7 +70,8 @@ export function HistoryScreen({
         })
         .catch((error) => {
           console.error("Erro ao carregar o histórico:", error);
-          if (active) setStatus("error");
+          if (active)
+            setStatus((current) => (current === "loaded" ? current : "error"));
         });
       return () => {
         active = false;

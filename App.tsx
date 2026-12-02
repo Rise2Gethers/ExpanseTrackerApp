@@ -16,7 +16,13 @@ import {
   NavigationContainer,
 } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { Pressable, StyleSheet, View } from "react-native";
+import {
+  Easing,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
@@ -122,13 +128,31 @@ function MainTabs({
   navigation,
 }: NativeStackScreenProps<RootStackParams, "MainTabs">) {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
 
   return (
     <Tabs.Navigator
       initialRouteName="Dashboard"
       screenOptions={{
         headerShown: false,
-        animation: "fade",
+        animation: "shift",
+        transitionSpec: {
+          animation: "timing",
+          config: { duration: 300, easing: Easing.inOut(Easing.cubic) },
+        },
+        sceneStyleInterpolator: ({ current }) => ({
+          sceneStyle: {
+            transform: [
+              {
+                // O Histórico está à esquerda na barra, mas entra pela direita.
+                translateX: current.progress.interpolate({
+                  inputRange: [-1, 0, 1],
+                  outputRange: [width, 0, -width],
+                }),
+              },
+            ],
+          },
+        }),
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
         tabBarStyle: {
@@ -142,6 +166,7 @@ function MainTabs({
         component={HistoryScreen}
         options={{
           title: "Histórico",
+          lazy: false,
           tabBarIcon: ({ color, size }) => (
             <Icon source="history" color={color} size={size} />
           ),
@@ -152,6 +177,7 @@ function MainTabs({
         component={LaunchPlaceholder}
         options={{
           title: "Novo lançamento",
+          animation: "none",
           tabBarButton: () => (
             <Pressable
               accessibilityRole="button"
