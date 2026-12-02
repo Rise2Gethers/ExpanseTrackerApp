@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { View, StyleSheet, FlatList, Pressable, Alert } from "react-native";
+import { View, StyleSheet, FlatList, Alert } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { Header } from "../components";
 import { TransactionRow } from "../components/TransactionRow";
@@ -9,9 +9,20 @@ import {
   type Transaction,
 } from "../database/transactions";
 import { useSQLiteContext } from "expo-sqlite";
-import { useFocusEffect } from "@react-navigation/native";
+import type { MainTabParams, RootStackParams } from "../../App";
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import {
+  useFocusEffect,
+  type CompositeScreenProps,
+} from "@react-navigation/native";
 
-export function HomeScreen({ navigation }: any) {
+export function HomeScreen({
+  navigation,
+}: CompositeScreenProps<
+  BottomTabScreenProps<MainTabParams, "Dashboard">,
+  NativeStackScreenProps<RootStackParams>
+>) {
   const theme = useTheme();
   const database = useSQLiteContext();
   const [entries, setEntries] = useState<Transaction[]>([]);
@@ -65,6 +76,9 @@ export function HomeScreen({ navigation }: any) {
       <Header
         title="Resumo"
         showBackButton={false}
+        leftActionIcon="menu"
+        leftActionLabel="Ferramentas"
+        onLeftActionPress={() => navigation.navigate("Tools")}
         rightActionIcon="cog"
         onRightActionPress={() => navigation.navigate("Settings")}
       />
@@ -108,9 +122,13 @@ export function HomeScreen({ navigation }: any) {
           data={entries}
           keyExtractor={(item) => String(item.entry.id)}
           renderItem={({ item }) => (
-            <Pressable onLongPress={() => remove(item.entry.id)}>
-              <TransactionRow transaction={item} />
-            </Pressable>
+            <TransactionRow
+              transaction={item}
+              onPress={() =>
+                navigation.navigate("TransactionDetails", { id: item.entry.id })
+              }
+              onLongPress={() => remove(item.entry.id)}
+            />
           )}
           ListEmptyComponent={
             <Text style={{ textAlign: "center", marginTop: 40 }}>

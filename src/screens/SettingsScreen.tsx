@@ -1,3 +1,4 @@
+import appConfig from "../../app.json";
 import React, { useRef, useState } from "react";
 import { View, StyleSheet, ScrollView, Alert, Image } from "react-native";
 import {
@@ -132,7 +133,9 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             Apagar Todos os Dados
           </Button>
 
-          <Text style={styles.versionText}>Versão 1.0.0 (MVP)</Text>
+          <Text style={styles.versionText}>
+            Versão {appConfig.expo.version}
+          </Text>
         </List.Section>
       </ScrollView>
       <Portal>

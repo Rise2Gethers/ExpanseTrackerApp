@@ -8,8 +8,9 @@ interface TransactionItemProps {
   amount: number;
   type: "income" | "outcome";
   categoryIcon?: string;
-  description?: string;
   onPress?: () => void;
+  onLongPress?: () => void;
+  selected?: boolean;
 }
 
 export const TransactionItem = ({
@@ -19,6 +20,8 @@ export const TransactionItem = ({
   type,
   categoryIcon = "cash",
   onPress,
+  onLongPress,
+  selected,
 }: TransactionItemProps) => {
   const theme = useTheme();
 
@@ -33,10 +36,12 @@ export const TransactionItem = ({
       description={date}
       descriptionStyle={{ color: theme.colors.onSurfaceVariant }}
       onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityState={selected === undefined ? undefined : { selected }}
       left={(props) => (
         <List.Icon
           {...props}
-          icon={categoryIcon}
+          icon={selected ? "check-circle" : categoryIcon}
           color={theme.colors.primary}
           style={[
             styles.iconStyles,
@@ -57,7 +62,14 @@ export const TransactionItem = ({
           {formattedAmount}
         </Text>
       )}
-      style={[styles.container, { backgroundColor: theme.colors.surface }]}
+      style={[
+        styles.container,
+        {
+          backgroundColor: selected
+            ? theme.colors.primaryContainer
+            : theme.colors.surface,
+        },
+      ]}
     />
   );
 };

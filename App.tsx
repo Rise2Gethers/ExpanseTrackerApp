@@ -24,6 +24,9 @@ import {
 import { SQLiteProvider } from "expo-sqlite";
 
 import { lightTheme, darkTheme } from "./src/theme";
+import { CashFlowScreen } from "./src/screens/CashFlowScreen";
+import { ToolsScreen } from "./src/screens/ToolsScreen";
+import { TransactionDetailsScreen } from "./src/screens/TransactionDetailsScreen";
 import { HistoryScreen } from "./src/screens/HistoryScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
@@ -40,12 +43,21 @@ const Stack = createNativeStackNavigator<RootStackParams>();
 export type RootStackParams = {
   MainTabs: undefined;
   Settings: undefined;
+  Tools: undefined;
+  CashFlow: undefined;
+  TransactionDetails: { id: number };
   EntryTypePicker: undefined;
   NewEntryScreen: { type: "income" | "expense" };
   ManageCategories: undefined;
 };
 
-const Tabs = createBottomTabNavigator();
+export type MainTabParams = {
+  History: undefined;
+  Launch: undefined;
+  Dashboard: undefined;
+};
+
+const Tabs = createBottomTabNavigator<MainTabParams>();
 function LaunchPlaceholder() {
   return null;
 }
@@ -116,6 +128,7 @@ function MainTabs({
       initialRouteName="Dashboard"
       screenOptions={{
         headerShown: false,
+        animation: "fade",
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
         tabBarStyle: {
@@ -226,9 +239,24 @@ function AppContent() {
             })}
           />
           <Stack.Screen
+            name="Tools"
+            component={ToolsScreen}
+            options={{ title: "Ferramentas" }}
+          />
+          <Stack.Screen
+            name="CashFlow"
+            component={CashFlowScreen}
+            options={{ title: "Receitas e despesas" }}
+          />
+          <Stack.Screen
+            name="TransactionDetails"
+            component={TransactionDetailsScreen}
+            options={{ title: "Detalhes do lançamento" }}
+          />
+          <Stack.Screen
             name="ManageCategories"
             component={ManageCategoriesScreen}
-            options={{ title: "Gerir Categorias" }}
+            options={{ title: "Gerenciar categorias" }}
           />
         </Stack.Navigator>
         <StatusBar style={isThemeDark ? "light" : "dark"} />

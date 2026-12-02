@@ -197,7 +197,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
       await database.withExclusiveTransactionAsync(async (transaction) => {
         const tx = drizzle(transaction, { schema });
         await tx.insert(schema.entry).values({
-          description: description.trim() || selectedCategory.name,
+          description: description.trim(),
           categoryId: selectedCategory.id,
           date: date.toISOString(),
           value: finalAmount,
