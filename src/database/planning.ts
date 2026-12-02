@@ -430,3 +430,85 @@ export async function getForecast(
   }
   return totals;
 }
+
+export type InvoiceItem = Installment & {
+  description: string;
+  installments: number;
+  category_name: string | null;
+};
+
+export async function getCardInvoice(
+  db: SQLiteDatabase,
+  cardId: number,
+  month: string,
+) {
+  const card = await db.getFirstAsync<Card>(
+    "SELECT * FROM credit_cards WHERE id = ?",
+    cardId,
+  );
+  if (!card) throw Error("Cartão não encontrado.");
+  const items = await db.getAllAsync<InvoiceItem>(
+    `SELECT i.*, p.description, p.installments, cat.name AS category_name
+     FROM card_installments i
+     JOIN card_purchases p ON p.id = i.purchase_id
+     LEFT JOIN categories cat ON cat.id = p.category_id
+     WHERE p.card_id = ? AND i.due BETWEEN ? AND ?
+     ORDER BY i.due, i.id`,
+    cardId,
+    monthDate(month, 1),
+    monthDate(month, 31),
+  );
+  const total = items.reduce((sum, item) => sum + item.cents, 0);
+  const remaining = items.reduce((sum, item) => sum + item.remaining, 0);
+  return { card, items, total, remaining, paid: total - remaining };
+}
+
+export async function payCardInvoice(
+  db: SQLiteDatabase,
+  cardId: number,
+  month: string,
+  amount: number,
+  day: string,
+) {
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    day > transactionDay(new Date()) ||
+    parseDay(day.split("-").reverse().join("/")) !== day
+  ) {
+    throw Error("Confira o valor e a data do pagamento.");
+  }
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const parts = await tx.getAllAsync<Payable>(
+      `${payableQuery} AND c.id = ? AND i.due BETWEEN ? AND ? ORDER BY i.due, i.id`,
+      cardId,
+      monthDate(month, 1),
+      monthDate(month, 31),
+    );
+    if (amount > parts.reduce((sum, part) => sum + part.remaining, 0)) {
+      throw Error("O valor excede o saldo em aberto desta fatura.");
+    }
+    let available = amount;
+    for (const part of parts) {
+      const paid = Math.min(part.remaining, available);
+      if (!paid) break;
+      await book(
+        tx,
+        -paid,
+        day,
+        part.category_id,
+        installmentDescription(
+          part,
+          day < part.due ? "Antecipação cartão" : "Pagamento cartão",
+        ),
+        { kind: "installment", id: part.id },
+      );
+      await tx.runAsync(
+        "UPDATE card_installments SET remaining = remaining - ? WHERE id = ?",
+        paid,
+        part.id,
+      );
+      available -= paid;
+    }
+  });
+}

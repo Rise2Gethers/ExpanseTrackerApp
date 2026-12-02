@@ -71,8 +71,8 @@ export function CreditCardsScreen({
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >
       <Text>
-        Use um apelido para identificar cada cartão. Os pagamentos são
-        registrados no app nas datas programadas.
+        Confira as faturas por mês e registre os pagamentos quando forem
+        efetuados.
       </Text>
       {!draft ? (
         <Button
@@ -119,6 +119,14 @@ export function CreditCardsScreen({
         <PlanningCard key={card.id} title={card.name}>
           <Text>Fatura vence no dia {card.due_day}</Text>
           <Text>Total a pagar · {formatCurrency(card.outstanding / 100)}</Text>
+          <Button
+            disabled={busy || !!draft}
+            icon="receipt-text-outline"
+            mode="contained-tonal"
+            onPress={() => navigation.navigate("CardInvoice", { id: card.id })}
+          >
+            Ver fatura mensal
+          </Button>
           <Button
             disabled={busy || !!draft}
             icon="credit-card-outline"

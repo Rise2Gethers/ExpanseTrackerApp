@@ -14,6 +14,7 @@ let initializeDatabase,
   processDue,
   confirmCommitment,
   savePurchase;
+let getCardInvoice, payCardInvoice;
 let listTransactions,
   removeTransaction,
   setOpeningBalance,
@@ -37,6 +38,7 @@ try {
     module._compile(outputText, filename);
   };
   ({ initializeDatabase } = require("../src/database/initializeDatabase.ts"));
+  ({ getCardInvoice, payCardInvoice } = require("../src/database/planning.ts"));
   ({
     getForecast,
     processDue,
@@ -199,4 +201,41 @@ test("migração mantém pagamentos legados e não altera o saldo registrado", a
   assert.equal(entries.length, 1);
   assert.equal(entries[0].origin, null);
   assert.equal((await getForecast(db, "2024-01-11")).cards, 0);
+});
+
+test("pagamento mensal abate apenas parcelas do cartão e mês escolhidos", async (t) => {
+  const { db, sqlite, balance } = await ledger(t);
+  sqlite.exec(
+    "INSERT INTO credit_cards (name, due_day) VALUES ('Principal', 10), ('Outro', 10)",
+  );
+  const purchase = {
+    card_id: 1,
+    purchase_date: "2024-01-01",
+    firstDue: "2024-01-10",
+    description: "Compra",
+    categoryId: null,
+    cents: 6000,
+    installments: 2,
+  };
+  await savePurchase(db, purchase);
+  await savePurchase(db, { ...purchase, cents: 5000, installments: 1 });
+  await savePurchase(db, { ...purchase, card_id: 2 });
+  await assert.rejects(payCardInvoice(db, 1, "2024-01", 8001, "2024-01-10"));
+  assert.equal(balance(), 0);
+  await payCardInvoice(db, 1, "2024-01", 4000, "2024-01-10");
+  const january = await getCardInvoice(db, 1, "2024-01");
+  assert.equal(january.total, 8000);
+  assert.equal(january.paid, 4000);
+  assert.deepEqual(
+    january.items.map((part) => part.remaining),
+    [0, 4000],
+  );
+  assert.equal((await getCardInvoice(db, 1, "2024-02")).remaining, 3000);
+  assert.equal((await getCardInvoice(db, 2, "2024-01")).remaining, 3000);
+  const payment = (await listTransactions(db)).find(
+    ({ entry }) => entry.value === -10,
+  );
+  await removeTransaction(db, payment.entry.id);
+  assert.equal((await getCardInvoice(db, 1, "2024-01")).remaining, 5000);
+  assert.equal(balance(), -30);
 });

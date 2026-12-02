@@ -35,6 +35,7 @@ import { lightTheme, darkTheme } from "./src/theme";
 import { CashFlowScreen } from "./src/screens/CashFlowScreen";
 import { FixedPlansScreen } from "./src/screens/FixedPlansScreen";
 import { CreditCardsScreen } from "./src/screens/CreditCardsScreen";
+import { CardInvoiceScreen } from "./src/screens/CardInvoiceScreen";
 import { CardPurchasesScreen } from "./src/screens/CardPurchasesScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { refreshReminders } from "./src/notifications/reminders";
@@ -63,6 +64,7 @@ export type RootStackParams = {
   FixedPlans: undefined;
   CreditCards: undefined;
   CardPurchases: { id: number };
+  CardInvoice: { id: number };
   CashFlow: undefined;
   TransactionDetails: { id: number };
   EntryTypePicker: undefined;
@@ -293,6 +295,11 @@ function AppContent() {
             name="CreditCards"
             component={CreditCardsScreen}
             options={{ title: "Cartões de crédito" }}
+          />
+          <Stack.Screen
+            name="CardInvoice"
+            component={CardInvoiceScreen}
+            options={{ title: "Fatura do cartão" }}
           />
           <Stack.Screen
             name="CardPurchases"
