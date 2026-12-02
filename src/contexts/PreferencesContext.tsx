@@ -1,4 +1,10 @@
-import React, { createContext, useState, useContext, useMemo } from "react";
+import React, {
+  createContext,
+  useState,
+  useContext,
+  useMemo,
+  useCallback,
+} from "react";
 
 interface PreferencesContextType {
   isThemeDark: boolean;
@@ -17,14 +23,14 @@ export const PreferencesProvider = ({
 }) => {
   const [isThemeDark, setIsThemeDark] = useState(false);
 
-  const toggleTheme = () => setIsThemeDark(!isThemeDark);
+  const toggleTheme = useCallback(() => setIsThemeDark((dark) => !dark), []);
 
   const preferences = useMemo(
     () => ({
       toggleTheme,
       isThemeDark,
     }),
-    [isThemeDark],
+    [isThemeDark, toggleTheme],
   );
 
   return (
