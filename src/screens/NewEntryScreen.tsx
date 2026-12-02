@@ -23,8 +23,7 @@ import {
   TextInput,
   Icon,
   useTheme,
-  Dialog,
-  Portal,
+  Surface,
 } from "react-native-paper";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParams } from "../../App";
@@ -90,6 +89,8 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
 
   const [showCreateCategory, setShowCreateCategory] = useState(false);
   const [categoryName, setCategoryName] = useState("");
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const [categoryError, setCategoryError] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
   const categoryLock = useRef(false);
@@ -142,6 +143,8 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
     const name = categoryName.trim();
     if (!name || categoryLock.current) return;
     categoryLock.current = true;
+    setCreatingCategory(true);
+    setCategoryError(false);
     try {
       const [created] = await db
         .insert(schema.category)
@@ -158,9 +161,10 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
       setShowCreateCategory(false);
     } catch (error) {
       console.error("Erro ao criar categoria:", error);
-      Alert.alert("Erro", "Não foi possível criar a categoria.");
+      setCategoryError(true);
     } finally {
       categoryLock.current = false;
+      setCreatingCategory(false);
     }
   }
 
@@ -350,41 +354,67 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
         <Button
           icon="plus"
           onPress={() => {
+            Keyboard.dismiss();
             setCategoryName("");
+            setCategoryError(false);
             setShowCreateCategory(true);
           }}
         >
           Outro
         </Button>
-        <Portal>
-          <Dialog
-            visible={showCreateCategory}
-            onDismiss={() => setShowCreateCategory(false)}
+        <Modal
+          transparent
+          visible={showCreateCategory}
+          animationType="fade"
+          onRequestClose={() => {
+            if (!categoryLock.current) setShowCreateCategory(false);
+          }}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.categoryModal}
           >
-            <Dialog.Title>
-              {isIncome
-                ? "Nova categoria de receita"
-                : "Nova categoria de despesa"}
-            </Dialog.Title>
-            <Dialog.Content>
+            <Surface style={styles.categoryForm}>
+              <Text variant="titleLarge" accessibilityRole="header">
+                {isIncome
+                  ? "Nova categoria de receita"
+                  : "Nova categoria de despesa"}
+              </Text>
               <TextInput
                 label="Nome da categoria"
                 value={categoryName}
                 onChangeText={setCategoryName}
                 mode="outlined"
-                style={{ marginBottom: 12 }}
+                disabled={creatingCategory}
+                error={categoryError}
               />
-            </Dialog.Content>
-            <Dialog.Actions>
-              <Button onPress={() => setShowCreateCategory(false)}>
-                Cancelar
-              </Button>
-              <Button disabled={!categoryName.trim()} onPress={createCategory}>
-                Criar
-              </Button>
-            </Dialog.Actions>
-          </Dialog>
-        </Portal>
+              {categoryError && (
+                <Text
+                  accessibilityRole="alert"
+                  style={{ color: theme.colors.error }}
+                >
+                  Não foi possível criar a categoria. Tente novamente.
+                </Text>
+              )}
+              <View style={styles.categoryActions}>
+                <Button
+                  disabled={creatingCategory}
+                  onPress={() => setShowCreateCategory(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  mode="contained"
+                  disabled={creatingCategory || !categoryName.trim()}
+                  loading={creatingCategory}
+                  onPress={createCategory}
+                >
+                  Criar
+                </Button>
+              </View>
+            </Surface>
+          </KeyboardAvoidingView>
+        </Modal>
 
         {/* Badge de tipo — indica receita ou despesa com base na categoria selecionada */}
         {selectedCategory && (
@@ -610,6 +640,22 @@ const styles = StyleSheet.create({
   saveButton: { marginVertical: 30, borderRadius: 12, marginBottom: 60 },
 
   // Modal
+  categoryModal: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    backgroundColor: "rgba(0,0,0,0.5)",
+  },
+  categoryForm: {
+    borderRadius: 20,
+    gap: 12,
+    padding: 20,
+  },
+  categoryActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.5)",
