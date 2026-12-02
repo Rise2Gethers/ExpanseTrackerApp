@@ -118,8 +118,6 @@ export function HomeScreen({
           data={entries}
           ListHeaderComponent={
             <>
-              {" "}
-              {/* Wallet como TEXT, não TextInput — bug #2 do backlog resolvido */}
               <View
                 style={[
                   styles.walletCard,

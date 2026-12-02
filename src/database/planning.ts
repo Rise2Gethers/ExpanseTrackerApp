@@ -15,7 +15,6 @@ export type FixedPlan = {
 export type Card = {
   id: number;
   name: string;
-  expiry: string;
   due_day: number;
 };
 export type Purchase = {
@@ -50,7 +49,7 @@ export const planningTableSql = `
   );
   CREATE TABLE IF NOT EXISTS credit_cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-    expiry TEXT NOT NULL, due_day INTEGER NOT NULL
+    due_day INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS card_purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT, card_id INTEGER NOT NULL,
@@ -206,8 +205,7 @@ export async function savePurchase(
       "SELECT * FROM credit_cards WHERE id = ?",
       purchase.card_id,
     );
-    if (!card || purchase.purchase_date.slice(0, 7) > card.expiry)
-      throw Error("A compra precisa estar dentro da validade do cartão.");
+    if (!card) throw Error("Cartão não encontrado.");
     if (
       purchase.firstDue < purchase.purchase_date ||
       purchase.installments < 1 ||

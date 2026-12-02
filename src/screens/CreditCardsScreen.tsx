@@ -13,7 +13,7 @@ import { processDue, type Card } from "../database/planning";
 import { formatCurrency } from "../utils/transactionDates";
 
 type CardSummary = Card & { outstanding: number };
-type Draft = { id?: number; name: string; expiry: string; due: string };
+type Draft = { id?: number; name: string; due: string };
 
 export function CreditCardsScreen({
   navigation,
@@ -38,36 +38,25 @@ export function CreditCardsScreen({
   function save() {
     if (!draft) return;
     const name = draft.name.trim();
-    const expiry = /^(0[1-9]|1[0-2])\/(\d{4})$/.exec(draft.expiry.trim());
     const due = Number(draft.due);
-    if (
-      !name ||
-      !expiry ||
-      Number(expiry[2]) < 1900 ||
-      !Number.isInteger(due) ||
-      due < 1 ||
-      due > 31
-    ) {
+    if (!name || !Number.isInteger(due) || due < 1 || due > 31) {
       Alert.alert(
         "Confira o cartão",
-        "Informe o nome, a validade em MM/AAAA e o dia de vencimento de 1 a 31.",
+        "Informe o nome e o dia de vencimento da fatura, de 1 a 31.",
       );
       return;
     }
-    const date = `${expiry[2]}-${expiry[1]}`;
     void submit(async () => {
       if (draft.id === undefined) {
         await db.runAsync(
-          "INSERT INTO credit_cards (name, expiry, due_day) VALUES (?, ?, ?)",
+          "INSERT INTO credit_cards (name, due_day) VALUES (?, ?)",
           name,
-          date,
           due,
         );
       } else {
         await db.runAsync(
-          "UPDATE credit_cards SET name = ?, expiry = ?, due_day = ? WHERE id = ?",
+          "UPDATE credit_cards SET name = ?, due_day = ? WHERE id = ?",
           name,
-          date,
           due,
           draft.id,
         );
@@ -90,7 +79,7 @@ export function CreditCardsScreen({
           mode="contained"
           icon="plus"
           disabled={busy}
-          onPress={() => setDraft({ name: "", expiry: "", due: "10" })}
+          onPress={() => setDraft({ name: "", due: "10" })}
         >
           Novo cartão
         </Button>
@@ -103,14 +92,6 @@ export function CreditCardsScreen({
             label="Nome ou apelido"
             value={draft.name}
             onChangeText={(name) => setDraft({ ...draft, name })}
-          />
-          <TextInput
-            mode="outlined"
-            label="Validade (MM/AAAA)"
-            placeholder="12/2028"
-            value={draft.expiry}
-            maxLength={7}
-            onChangeText={(expiry) => setDraft({ ...draft, expiry })}
           />
           <TextInput
             mode="outlined"
@@ -136,10 +117,7 @@ export function CreditCardsScreen({
       {!cards.length && !draft && <Text>Nenhum cartão cadastrado.</Text>}
       {cards.map((card) => (
         <PlanningCard key={card.id} title={card.name}>
-          <Text>
-            Vencimento dia {card.due_day} · Validade{" "}
-            {card.expiry.split("-").reverse().join("/")}
-          </Text>
+          <Text>Fatura vence no dia {card.due_day}</Text>
           <Text>Total a pagar · {formatCurrency(card.outstanding / 100)}</Text>
           <Button
             disabled={busy || !!draft}
@@ -157,7 +135,6 @@ export function CreditCardsScreen({
               setDraft({
                 id: card.id,
                 name: card.name,
-                expiry: card.expiry.split("-").reverse().join("/"),
                 due: String(card.due_day),
               })
             }
