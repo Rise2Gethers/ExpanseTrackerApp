@@ -32,6 +32,10 @@ import { useSQLiteContext } from "expo-sqlite";
 import { drizzle } from "drizzle-orm/expo-sqlite";
 import { eq, sql } from "drizzle-orm";
 
+import {
+  CategoryIconPicker,
+  DEFAULT_CATEGORY_ICON,
+} from "../components/CategoryIconPicker";
 import * as schema from "../database/schemas/productSchema";
 import { InputAmount } from "../components/index";
 
@@ -89,6 +93,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
 
   const [showCreateCategory, setShowCreateCategory] = useState(false);
   const [categoryName, setCategoryName] = useState("");
+  const [categoryIcon, setCategoryIcon] = useState(DEFAULT_CATEGORY_ICON);
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -150,6 +155,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
         .insert(schema.category)
         .values({
           name,
+          icon: categoryIcon,
           isIncome,
           color: isIncome ? "#2ECC71" : "#E74C3C",
           createdAt: new Date().toISOString(),
@@ -356,6 +362,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
           onPress={() => {
             Keyboard.dismiss();
             setCategoryName("");
+            setCategoryIcon(DEFAULT_CATEGORY_ICON);
             setCategoryError(false);
             setShowCreateCategory(true);
           }}
@@ -387,6 +394,11 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
                 mode="outlined"
                 disabled={creatingCategory}
                 error={categoryError}
+              />
+              <CategoryIconPicker
+                value={categoryIcon}
+                onChange={setCategoryIcon}
+                disabled={creatingCategory}
               />
               {categoryError && (
                 <Text

@@ -1,12 +1,5 @@
 import React, { useState, useCallback, useMemo, useRef } from "react";
-import {
-  View,
-  StyleSheet,
-  SectionList,
-  Alert,
-  TouchableOpacity,
-  ScrollView,
-} from "react-native";
+import { View, StyleSheet, SectionList, Alert } from "react-native";
 import {
   Text,
   TextInput,
@@ -25,37 +18,15 @@ import { drizzle } from "drizzle-orm/expo-sqlite";
 import { asc, eq } from "drizzle-orm";
 import { useFocusEffect } from "@react-navigation/native";
 
+import {
+  CategoryIconPicker,
+  DEFAULT_CATEGORY_ICON,
+} from "../components/CategoryIconPicker";
 import * as schema from "../database/schemas/productSchema";
 
 // Tipo derivado do schema — TypeScript vai reclamar automaticamente
 // se o schema mudar e este tipo ficar desatualizado.
 type Category = typeof schema.category.$inferSelect;
-
-// ── Grid de ícones disponíveis para seleção ────────────────────────────────
-// O usuário escolhe visualmente. O valor armazenado no banco é apenas o "name"
-// (string), que o componente <Icon source={name}> do Paper sabe renderizar.
-const AVAILABLE_ICONS = [
-  { name: "silverware-fork-knife", label: "Alimentação" },
-  { name: "bus", label: "Transporte" },
-  { name: "shopping", label: "Compras" },
-  { name: "party-popper", label: "Lazer" },
-  { name: "file-document-outline", label: "Contas" },
-  { name: "hospital-box-outline", label: "Saúde" },
-  { name: "cash", label: "Dinheiro" },
-  { name: "laptop", label: "Trabalho" },
-  { name: "home-outline", label: "Casa" },
-  { name: "school-outline", label: "Educação" },
-  { name: "dumbbell", label: "Academia" },
-  { name: "airplane", label: "Viagem" },
-  { name: "gift-outline", label: "Presente" },
-  { name: "heart-outline", label: "Saúde" },
-  { name: "coffee-outline", label: "Café" },
-  { name: "music-note", label: "Música" },
-  { name: "paw", label: "Pet" },
-  { name: "fuel", label: "Combustível" },
-  { name: "dots-horizontal", label: "Outro" },
-  { name: "plus-circle-outline", label: "Novo" },
-];
 
 export default function ManageCategoriesScreen() {
   const database = useSQLiteContext();
@@ -66,7 +37,7 @@ export default function ManageCategoriesScreen() {
 
   // ── Estado do formulário ───────────────────────────────────────────────
   const [name, setName] = useState("");
-  const [selectedIcon, setSelectedIcon] = useState("dots-horizontal");
+  const [selectedIcon, setSelectedIcon] = useState(DEFAULT_CATEGORY_ICON);
   // SegmentedButtons trabalha com string, não boolean
   const [incomeType, setIncomeType] = useState<"false" | "true">("false");
   const [isLoading, setIsLoading] = useState(false);
@@ -151,7 +122,7 @@ export default function ManageCategoriesScreen() {
       });
       // Limpa o formulário após salvar
       setName("");
-      setSelectedIcon("dots-horizontal");
+      setSelectedIcon(DEFAULT_CATEGORY_ICON);
       setIncomeType("false");
       await fetchCategories();
     } catch (error) {
@@ -426,68 +397,13 @@ export default function ManageCategoriesScreen() {
               style={styles.segmented}
             />
 
-            {/* Grid de ícones para seleção */}
-            <Text
-              variant="labelMedium"
-              style={[
-                styles.fieldLabel,
-                { color: theme.colors.onSurfaceVariant },
-              ]}
-            >
-              Ícone
-            </Text>
-            {/* ScrollView horizontal dentro do formulário para o grid de ícones */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.iconScroll}
-            >
-              {AVAILABLE_ICONS.map((ic) => {
-                const isSelected = selectedIcon === ic.name;
-                return (
-                  <TouchableOpacity
-                    key={ic.name}
-                    onPress={() => setSelectedIcon(ic.name)}
-                    style={[
-                      styles.iconOption,
-                      {
-                        // Fundo normal usa o nível 2 de elevação do tema
-                        backgroundColor: isSelected
-                          ? theme.colors.primaryContainer
-                          : theme.colors.elevation.level2,
-                        // Borda só aparece no selecionado
-                        borderColor: isSelected
-                          ? theme.colors.primary
-                          : "transparent",
-                      },
-                    ]}
-                  >
-                    <Icon
-                      source={ic.name}
-                      size={22}
-                      color={
-                        isSelected
-                          ? theme.colors.primary
-                          : theme.colors.onSurfaceVariant
-                      }
-                    />
-                    <Text
-                      style={[
-                        styles.iconLabel,
-                        {
-                          color: isSelected
-                            ? theme.colors.primary
-                            : theme.colors.onSurfaceVariant,
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {ic.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+            <View style={styles.iconPicker}>
+              <CategoryIconPicker
+                value={selectedIcon}
+                onChange={setSelectedIcon}
+                disabled={isLoading}
+              />
+            </View>
 
             <Button
               mode="contained"
@@ -520,17 +436,7 @@ const styles = StyleSheet.create({
   input: { marginBottom: 16 },
   fieldLabel: { marginBottom: 8 },
   segmented: { marginBottom: 16 },
-  iconScroll: { marginBottom: 16, paddingLeft: 3 },
-  iconOption: {
-    alignItems: "center",
-    justifyContent: "center",
-    width: 64,
-    paddingVertical: 10,
-    marginRight: 8,
-    borderRadius: 10,
-    borderWidth: 1.5,
-  },
-  iconLabel: { fontSize: 10, marginTop: 4, textAlign: "center" },
+  iconPicker: { marginBottom: 16 },
   addButton: { borderRadius: 10 },
   sectionHeader: {
     flexDirection: "row",
