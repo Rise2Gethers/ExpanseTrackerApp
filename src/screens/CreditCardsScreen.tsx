@@ -2,8 +2,6 @@ import { useCallback, useState } from "react";
 import { Alert, ScrollView } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
-import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import type { RootStackParams } from "../../App";
 import {
   FormActions,
   PlanningCard,
@@ -13,11 +11,9 @@ import { processDue, type Card } from "../database/planning";
 import { formatCurrency } from "../utils/transactionDates";
 
 type CardSummary = Card & { outstanding: number };
-type Draft = { id?: number; name: string; due: string };
+type Draft = { id?: number; name: string; due: string; closing: string };
 
-export function CreditCardsScreen({
-  navigation,
-}: NativeStackScreenProps<RootStackParams, "CreditCards">) {
+export function CreditCardsScreen() {
   const db = useSQLiteContext();
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -39,25 +35,38 @@ export function CreditCardsScreen({
     if (!draft) return;
     const name = draft.name.trim();
     const due = Number(draft.due);
-    if (!name || !Number.isInteger(due) || due < 1 || due > 31) {
+    const closing = draft.closing.trim() ? Number(draft.closing) : null;
+    if (
+      !name ||
+      !Number.isInteger(due) ||
+      due < 1 ||
+      due > 31 ||
+      (closing !== null &&
+        (!Number.isInteger(closing) ||
+          closing < 1 ||
+          closing > 31 ||
+          closing === due))
+    ) {
       Alert.alert(
         "Confira o cartão",
-        "Informe o nome e o dia de vencimento da fatura, de 1 a 31.",
+        "Informe o nome e o vencimento. Se informar o fechamento, use um dia de 1 a 31 diferente do vencimento.",
       );
       return;
     }
     void submit(async () => {
       if (draft.id === undefined) {
         await db.runAsync(
-          "INSERT INTO credit_cards (name, due_day) VALUES (?, ?)",
+          "INSERT INTO credit_cards (name, due_day, closing_day) VALUES (?, ?, ?)",
           name,
           due,
+          closing,
         );
       } else {
         await db.runAsync(
-          "UPDATE credit_cards SET name = ?, due_day = ? WHERE id = ?",
+          "UPDATE credit_cards SET name = ?, due_day = ?, closing_day = ? WHERE id = ?",
           name,
           due,
+          closing,
           draft.id,
         );
       }
@@ -79,7 +88,7 @@ export function CreditCardsScreen({
           mode="contained"
           icon="plus"
           disabled={busy}
-          onPress={() => setDraft({ name: "", due: "10" })}
+          onPress={() => setDraft({ name: "", due: "10", closing: "" })}
         >
           Novo cartão
         </Button>
@@ -101,6 +110,14 @@ export function CreditCardsScreen({
             keyboardType="number-pad"
             maxLength={2}
           />
+          <TextInput
+            mode="outlined"
+            label="Dia de fechamento (opcional)"
+            keyboardType="number-pad"
+            maxLength={2}
+            value={draft.closing}
+            onChangeText={(closing) => setDraft({ ...draft, closing })}
+          />
           {draft.id !== undefined && (
             <Text variant="bodySmall">
               Alterar o vencimento vale para novas compras. As parcelas já
@@ -121,29 +138,12 @@ export function CreditCardsScreen({
           <Text>Total a pagar · {formatCurrency(card.outstanding / 100)}</Text>
           <Button
             disabled={busy || !!draft}
-            icon="receipt-text-outline"
-            mode="contained-tonal"
-            onPress={() => navigation.navigate("CardInvoice", { id: card.id })}
-          >
-            Ver fatura mensal
-          </Button>
-          <Button
-            disabled={busy || !!draft}
-            icon="credit-card-outline"
-            mode="outlined"
-            onPress={() =>
-              navigation.navigate("CardPurchases", { id: card.id })
-            }
-          >
-            Ver compras e parcelas
-          </Button>
-          <Button
-            disabled={busy || !!draft}
             onPress={() =>
               setDraft({
                 id: card.id,
                 name: card.name,
                 due: String(card.due_day),
+                closing: card.closing_day?.toString() ?? "",
               })
             }
           >

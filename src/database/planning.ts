@@ -17,6 +17,7 @@ export type Card = {
   id: number;
   name: string;
   due_day: number;
+  closing_day: number | null;
 };
 export type Purchase = {
   id: number;
@@ -50,7 +51,7 @@ export const planningTableSql = `
   );
   CREATE TABLE IF NOT EXISTS credit_cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-    due_day INTEGER NOT NULL
+    due_day INTEGER NOT NULL, closing_day INTEGER
   );
   CREATE TABLE IF NOT EXISTS card_purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT, card_id INTEGER NOT NULL,
@@ -93,6 +94,23 @@ export function monthDate(month: string, day: number, offset = 0) {
   ).getUTCDate();
   first.setUTCDate(Math.min(day, lastDay));
   return first.toISOString().slice(0, 10);
+}
+
+export function invoiceClosingDate(month: string, card: Card) {
+  if (card.closing_day === null) return null;
+  return monthDate(
+    month,
+    card.closing_day,
+    card.closing_day >= card.due_day ? -1 : 0,
+  );
+}
+
+export function suggestFirstDue(purchaseDate: string, card: Card) {
+  for (const offset of [0, 1]) {
+    const due = monthDate(purchaseDate, card.due_day, offset);
+    if (purchaseDate < (invoiceClosingDate(due, card) ?? due)) return due;
+  }
+  return monthDate(purchaseDate, card.due_day, 2);
 }
 
 export function parseDay(value: string) {

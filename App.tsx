@@ -9,6 +9,7 @@ import {
   Icon,
   PaperProvider,
   Surface,
+  Text,
   useTheme,
 } from "react-native-paper";
 import {
@@ -36,6 +37,7 @@ import { CashFlowScreen } from "./src/screens/CashFlowScreen";
 import { FixedPlansScreen } from "./src/screens/FixedPlansScreen";
 import { CreditCardsScreen } from "./src/screens/CreditCardsScreen";
 import { CardInvoiceScreen } from "./src/screens/CardInvoiceScreen";
+import { NewCardPurchaseScreen } from "./src/screens/NewCardPurchaseScreen";
 import { CardPurchasesScreen } from "./src/screens/CardPurchasesScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { refreshReminders } from "./src/notifications/reminders";
@@ -63,8 +65,9 @@ export type RootStackParams = {
   OpeningBalance: undefined;
   FixedPlans: undefined;
   CreditCards: undefined;
-  CardPurchases: { id: number };
-  CardInvoice: { id: number };
+  ManageCards: undefined;
+  CardPurchases: { id: number; purchaseId: number };
+  NewCardPurchase: { id?: number } | undefined;
   CashFlow: undefined;
   TransactionDetails: { id: number };
   EntryTypePicker: undefined;
@@ -116,6 +119,13 @@ function EntryTypePicker({
         >
           Despesa
         </Button>
+        <Button
+          mode="contained-tonal"
+          icon="credit-card-outline"
+          onPress={() => navigation.replace("NewCardPurchase")}
+        >
+          Compra no cartão
+        </Button>
       </Surface>
     </View>
   );
@@ -123,9 +133,18 @@ function EntryTypePicker({
 
 const styles = StyleSheet.create({
   launchBar: {
+    flexDirection: "row",
+    justifyContent: "center",
     alignItems: "center",
     paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  moduleShortcut: {
+    flex: 1,
+    minHeight: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
   },
   launchButton: {
     width: 56,
@@ -147,6 +166,30 @@ const styles = StyleSheet.create({
   },
 });
 
+function ModuleShortcut({
+  icon,
+  title,
+  onPress,
+}: {
+  icon: string;
+  title: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={styles.moduleShortcut}
+    >
+      <Icon source={icon} color={colors.primary} size={24} />
+      <Text variant="labelSmall" style={{ color: colors.onSurface }}>
+        {title}
+      </Text>
+    </Pressable>
+  );
+}
+
 function MainTabs({
   navigation,
 }: NativeStackScreenProps<RootStackParams, "MainTabs">) {
@@ -158,7 +201,7 @@ function MainTabs({
     <Tabs.Navigator
       initialRouteName="Dashboard"
       backBehavior="initialRoute"
-      tabBar={() => (
+      tabBar={({ state }) => (
         <View
           style={[
             styles.launchBar,
@@ -169,6 +212,13 @@ function MainTabs({
             },
           ]}
         >
+          {state.routes[state.index].name === "Dashboard" && (
+            <ModuleShortcut
+              icon="credit-card-outline"
+              title="Cartões"
+              onPress={() => navigation.navigate("CreditCards")}
+            />
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Novo lançamento"
@@ -183,6 +233,13 @@ function MainTabs({
           >
             <Icon source="plus" color={theme.colors.onPrimary} size={28} />
           </Pressable>
+          {state.routes[state.index].name === "Dashboard" && (
+            <ModuleShortcut
+              icon="calendar-sync-outline"
+              title="Fixos"
+              onPress={() => navigation.navigate("FixedPlans")}
+            />
+          )}
         </View>
       )}
       screenOptions={{
@@ -293,18 +350,23 @@ function AppContent() {
           />
           <Stack.Screen
             name="CreditCards"
-            component={CreditCardsScreen}
+            component={CardInvoiceScreen}
             options={{ title: "Cartões de crédito" }}
           />
           <Stack.Screen
-            name="CardInvoice"
-            component={CardInvoiceScreen}
-            options={{ title: "Fatura do cartão" }}
+            name="ManageCards"
+            component={CreditCardsScreen}
+            options={{ title: "Gerenciar cartões" }}
+          />
+          <Stack.Screen
+            name="NewCardPurchase"
+            component={NewCardPurchaseScreen}
+            options={{ title: "Compra no cartão" }}
           />
           <Stack.Screen
             name="CardPurchases"
             component={CardPurchasesScreen}
-            options={{ title: "Compras e parcelas" }}
+            options={{ title: "Detalhes da compra" }}
           />
           <Stack.Screen
             name="OpeningBalance"

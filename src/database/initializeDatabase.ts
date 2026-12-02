@@ -119,6 +119,11 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       const cardColumns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(credit_cards)",
       );
+      if (!cardColumns.some(({ name }) => name === "closing_day")) {
+        await db.execAsync(
+          "ALTER TABLE credit_cards ADD COLUMN closing_day INTEGER",
+        );
+      }
       if (cardColumns.some(({ name }) => name === "expiry")) {
         await db.execAsync("ALTER TABLE credit_cards DROP COLUMN expiry");
       }

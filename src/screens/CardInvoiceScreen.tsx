@@ -1,6 +1,15 @@
 import { useCallback, useRef, useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
-import { Button, Chip, IconButton, Text, useTheme } from "react-native-paper";
+import {
+  Button,
+  Chip,
+  Divider,
+  IconButton,
+  List,
+  Surface,
+  Text,
+  useTheme,
+} from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParams } from "../../App";
@@ -14,6 +23,9 @@ import {
 } from "../components/PlanningForm";
 import {
   getCardInvoice,
+  invoiceClosingDate,
+  type Card,
+  type Purchase,
   monthDate,
   payCardInvoice,
 } from "../database/planning";
@@ -30,28 +42,53 @@ const monthLabel = new Intl.DateTimeFormat("pt-BR", {
 });
 
 export function CardInvoiceScreen({
-  route,
   navigation,
-}: NativeStackScreenProps<RootStackParams, "CardInvoice">) {
+}: NativeStackScreenProps<RootStackParams, "CreditCards">) {
   const db = useSQLiteContext();
   const theme = useTheme();
-  const cardId = route.params.id;
+  const [cards, setCards] = useState<Card[]>();
+  const [selectedId, setSelectedId] = useState<number>();
+  const cardId = selectedId ?? cards?.[0]?.id;
   const [month, setMonth] = useState(() =>
     transactionDay(new Date()).slice(0, 7),
   );
   const [loaded, setLoaded] = useState<{
     month: string;
+    purchases: Purchase[];
     invoice: Awaited<ReturnType<typeof getCardInvoice>>;
   }>();
   const [draft, setDraft] = useState<{ amount: string; date: string } | null>(
     null,
   );
-  const invoice = loaded?.month === month ? loaded.invoice : undefined;
+  const invoice =
+    loaded && loaded.month === month && loaded.invoice.card.id === cardId
+      ? loaded.invoice
+      : undefined;
   const loadId = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++loadId.current;
-    const result = await getCardInvoice(db, cardId, month);
-    if (id === loadId.current) setLoaded({ month, invoice: result });
+    const options = await db.getAllAsync<Card>(
+      "SELECT * FROM credit_cards ORDER BY id",
+    );
+    const selected = options.find((item) => item.id === cardId) ?? options[0];
+    if (id !== loadId.current) return;
+    setCards(options);
+    const result = selected
+      ? await Promise.all([
+          getCardInvoice(db, selected.id, month),
+          db.getAllAsync<Purchase>(
+            "SELECT * FROM card_purchases WHERE card_id = ? ORDER BY purchase_date DESC, id DESC",
+            selected.id,
+          ),
+        ])
+      : null;
+    if (id === loadId.current) {
+      setLoaded(
+        result
+          ? { month, invoice: result[0], purchases: result[1] }
+          : undefined,
+      );
+    }
   }, [db, cardId, month]);
   const { busy, submit } = usePlanningScreen(refresh);
   const today = transactionDay(new Date());
@@ -62,7 +99,7 @@ export function CardInvoiceScreen({
   }
 
   function save() {
-    if (!draft || !invoice) return;
+    if (!draft || !invoice || cardId === undefined) return;
     const cents = parseCents(draft.amount);
     if (!cents || cents > invoice.remaining) {
       Alert.alert(
@@ -80,6 +117,7 @@ export function CardInvoiceScreen({
   const due = invoice
     ? [...new Set(invoice.items.map((item) => item.due))]
     : [];
+  const closing = invoice ? invoiceClosingDate(month, invoice.card) : null;
   const overdue = invoice?.items.some(
     (item) => item.remaining > 0 && item.due < today,
   );
@@ -89,150 +127,247 @@ export function CardInvoiceScreen({
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.content}
     >
-      <View style={styles.month}>
-        <IconButton
-          icon="chevron-left"
-          accessibilityLabel="Mês anterior"
-          disabled={busy}
-          onPress={() => changeMonth(-1)}
-        />
-        <Text variant="titleLarge" style={styles.monthText}>
-          {monthLabel.format(new Date(`${month}-01T12:00:00Z`))}
-        </Text>
-        <IconButton
-          icon="chevron-right"
-          accessibilityLabel="Próximo mês"
-          disabled={busy}
-          onPress={() => changeMonth(1)}
-        />
-      </View>
-      {invoice ? (
-        <>
-          <View
-            style={[
-              styles.summary,
-              { backgroundColor: theme.dark ? "#1E4789" : "#174791" },
-            ]}
+      {cards?.length === 0 ? (
+        <PlanningCard title="Cadastre seu primeiro cartão">
+          <Button
+            mode="contained"
+            icon="plus"
+            onPress={() => navigation.navigate("ManageCards")}
           >
-            <Text variant="titleMedium" style={styles.white}>
-              {invoice.card.name}
-            </Text>
-            <Text style={styles.white}>Em aberto</Text>
-            <Text variant="displaySmall" style={styles.amount}>
-              {formatCurrency(invoice.remaining / 100)}
-            </Text>
-            <View style={styles.totals}>
-              <Text style={styles.white}>
-                Total · {formatCurrency(invoice.total / 100)}
-              </Text>
-              <Text style={styles.white}>
-                Pago · {formatCurrency(invoice.paid / 100)}
-              </Text>
-            </View>
-            {due.length > 0 && (
-              <Text style={styles.white}>
-                {due.length === 1 ? "Vencimento" : "Vencimentos"} ·{" "}
-                {due.map(displayDay).join(" · ")}
-              </Text>
-            )}
-          </View>
-          {draft ? (
-            <PlanningCard title="Registrar pagamento">
-              <MoneyField
-                value={draft.amount}
-                onChangeText={(amount) => setDraft({ ...draft, amount })}
-              />
-              <CalendarDateField
-                label="Data do pagamento"
-                value={draft.date}
-                onChange={(date) => setDraft({ ...draft, date })}
-                disabled={busy}
-              />
-              <Text variant="bodySmall">
-                Em um pagamento parcial, as parcelas com vencimento mais próximo
-                são abatidas primeiro.
-              </Text>
-              <FormActions
-                busy={busy}
-                onCancel={() => setDraft(null)}
-                onSave={save}
-              />
-            </PlanningCard>
-          ) : (
-            <>
-              {invoice.remaining > 0 && (
-                <Button
-                  mode="contained"
-                  icon="credit-card-check-outline"
-                  disabled={busy}
-                  onPress={() =>
-                    setDraft({
-                      amount: (invoice.remaining / 100)
-                        .toFixed(2)
-                        .replace(".", ","),
-                      date: today,
-                    })
-                  }
-                >
-                  Registrar pagamento
-                </Button>
-              )}
-              <Button
-                mode="outlined"
-                icon="receipt-text-outline"
-                onPress={() =>
-                  navigation.navigate("CardPurchases", { id: cardId })
-                }
-              >
-                Ver compras do cartão
-              </Button>
-            </>
-          )}
-          <View style={styles.section}>
-            <Text variant="titleLarge">Parcelas da fatura</Text>
-            {invoice.items.length > 0 && (
-              <Chip
-                icon={
-                  overdue
-                    ? "clock-alert-outline"
-                    : invoice.remaining
-                      ? "calendar-outline"
-                      : "check"
-                }
-                style={styles.chip}
-              >
-                {overdue
-                  ? "Com parcelas vencidas"
-                  : invoice.remaining
-                    ? "Em aberto"
-                    : "Quitada"}
-              </Chip>
-            )}
-          </View>
-          {invoice.items.length === 0 && (
-            <Text>Nenhuma parcela neste mês.</Text>
-          )}
-          {invoice.items.map((item) => (
-            <PlanningCard key={item.id} title={item.description}>
-              <Text>
-                {item.category_name ?? "Sem categoria"} · Parcela {item.number}/
-                {item.installments} · {displayDay(item.due)}
-              </Text>
-              <Text variant="titleMedium">
-                {formatCurrency(item.cents / 100)}
-              </Text>
-              <Text variant="bodySmall">
-                {item.remaining === 0
-                  ? "Paga"
-                  : item.remaining === item.cents
-                    ? "Em aberto"
-                    : `Restam ${formatCurrency(item.remaining / 100)}`}
-              </Text>
-            </PlanningCard>
-          ))}
-        </>
+            Cadastrar cartão
+          </Button>
+        </PlanningCard>
       ) : (
-        <Text>Carregando fatura…</Text>
+        <>
+          <View style={styles.cardSelector}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chips}
+            >
+              {cards?.map((card) => (
+                <Chip
+                  key={card.id}
+                  icon="credit-card-outline"
+                  selected={cardId === card.id}
+                  disabled={busy}
+                  onPress={() => {
+                    setSelectedId(card.id);
+                    setDraft(null);
+                  }}
+                >
+                  {card.name}
+                </Chip>
+              ))}
+            </ScrollView>
+            <IconButton
+              icon="cog-outline"
+              accessibilityLabel="Gerenciar cartões"
+              disabled={busy}
+              onPress={() => navigation.navigate("ManageCards")}
+            />
+          </View>
+          <View style={styles.month}>
+            <IconButton
+              icon="chevron-left"
+              accessibilityLabel="Mês anterior"
+              disabled={busy}
+              onPress={() => changeMonth(-1)}
+            />
+            <Text variant="titleLarge" style={styles.monthText}>
+              {monthLabel.format(new Date(`${month}-01T12:00:00Z`))}
+            </Text>
+            <IconButton
+              icon="chevron-right"
+              accessibilityLabel="Próximo mês"
+              disabled={busy}
+              onPress={() => changeMonth(1)}
+            />
+          </View>
+          {invoice ? (
+            <>
+              <View
+                style={[
+                  styles.summary,
+                  { backgroundColor: theme.dark ? "#1E4789" : "#174791" },
+                ]}
+              >
+                <Text variant="titleMedium" style={styles.white}>
+                  {invoice.card.name}
+                </Text>
+                <Text style={styles.white}>Em aberto</Text>
+                <Text variant="displaySmall" style={styles.amount}>
+                  {formatCurrency(invoice.remaining / 100)}
+                </Text>
+                <View style={styles.totals}>
+                  <Text style={styles.white}>
+                    Total · {formatCurrency(invoice.total / 100)}
+                  </Text>
+                  <Text style={styles.white}>
+                    Pago · {formatCurrency(invoice.paid / 100)}
+                  </Text>
+                </View>
+              </View>
+              <Surface style={styles.cardInfo}>
+                <View style={styles.fact}>
+                  <Text variant="labelMedium">Fechamento</Text>
+                  <Text variant="titleSmall">
+                    {closing ? displayDay(closing) : "Não configurado"}
+                  </Text>
+                </View>
+                <View style={styles.fact}>
+                  <Text variant="labelMedium">
+                    {due.length > 1 ? "Vencimentos" : "Vencimento"}
+                  </Text>
+                  <Text variant="titleSmall">
+                    {(due.length
+                      ? due
+                      : [monthDate(month, invoice.card.due_day)]
+                    )
+                      .map(displayDay)
+                      .join(" · ")}
+                  </Text>
+                </View>
+              </Surface>
+              {draft ? (
+                <PlanningCard title="Registrar pagamento">
+                  <MoneyField
+                    value={draft.amount}
+                    onChangeText={(amount) => setDraft({ ...draft, amount })}
+                  />
+                  <CalendarDateField
+                    label="Data do pagamento"
+                    value={draft.date}
+                    onChange={(date) => setDraft({ ...draft, date })}
+                    disabled={busy}
+                  />
+                  <Text variant="bodySmall">
+                    Em um pagamento parcial, as parcelas com vencimento mais
+                    próximo são abatidas primeiro.
+                  </Text>
+                  <FormActions
+                    busy={busy}
+                    onCancel={() => setDraft(null)}
+                    onSave={save}
+                  />
+                </PlanningCard>
+              ) : (
+                <>
+                  {invoice.remaining > 0 && (
+                    <Button
+                      mode="contained"
+                      icon="credit-card-check-outline"
+                      disabled={busy}
+                      onPress={() =>
+                        setDraft({
+                          amount: (invoice.remaining / 100)
+                            .toFixed(2)
+                            .replace(".", ","),
+                          date: today,
+                        })
+                      }
+                    >
+                      Registrar pagamento
+                    </Button>
+                  )}
+                  <Button
+                    mode="outlined"
+                    icon="plus"
+                    onPress={() =>
+                      navigation.navigate("NewCardPurchase", {
+                        id: invoice.card.id,
+                      })
+                    }
+                  >
+                    Nova compra
+                  </Button>
+                </>
+              )}
+              <View style={styles.section}>
+                <Text variant="titleLarge">Parcelas da fatura</Text>
+                {invoice.items.length > 0 && (
+                  <Chip
+                    icon={
+                      overdue
+                        ? "clock-alert-outline"
+                        : invoice.remaining
+                          ? "calendar-outline"
+                          : "check"
+                    }
+                    style={styles.chip}
+                  >
+                    {overdue
+                      ? "Com parcelas vencidas"
+                      : invoice.remaining
+                        ? "Em aberto"
+                        : "Quitada"}
+                  </Chip>
+                )}
+              </View>
+              {invoice.items.length === 0 && (
+                <Text>Nenhuma parcela neste mês.</Text>
+              )}
+              {invoice.items.length > 0 && (
+                <Surface style={styles.list}>
+                  {invoice.items.map((item, index) => (
+                    <View key={item.id}>
+                      {index > 0 && <Divider />}
+                      <List.Item
+                        title={item.description}
+                        description={`Parcela ${item.number}/${item.installments} · ${displayDay(item.due)} · ${item.remaining ? formatCurrency(item.remaining / 100) + " em aberto" : "Paga"}`}
+                        right={() => (
+                          <Text variant="labelLarge" style={styles.listValue}>
+                            {formatCurrency(item.cents / 100)}
+                          </Text>
+                        )}
+                        onPress={() =>
+                          navigation.navigate("CardPurchases", {
+                            id: invoice.card.id,
+                            purchaseId: item.purchase_id,
+                          })
+                        }
+                      />
+                    </View>
+                  ))}
+                </Surface>
+              )}
+              <Text variant="titleLarge" style={styles.section}>
+                Histórico de compras
+              </Text>
+              {!loaded?.purchases.length ? (
+                <Text>Nenhuma compra registrada neste cartão.</Text>
+              ) : (
+                <Surface style={styles.list}>
+                  {loaded.purchases.map((purchase, index) => (
+                    <View key={purchase.id}>
+                      {index > 0 && <Divider />}
+                      <List.Item
+                        title={purchase.description}
+                        description={`${displayDay(purchase.purchase_date)} · ${purchase.installments}x`}
+                        left={(props) => (
+                          <List.Icon {...props} icon="shopping-outline" />
+                        )}
+                        right={() => (
+                          <Text variant="labelLarge" style={styles.listValue}>
+                            {formatCurrency(purchase.cents / 100)}
+                          </Text>
+                        )}
+                        onPress={() =>
+                          navigation.navigate("CardPurchases", {
+                            id: invoice.card.id,
+                            purchaseId: purchase.id,
+                          })
+                        }
+                      />
+                    </View>
+                  ))}
+                </Surface>
+              )}
+            </>
+          ) : (
+            <Text>Carregando fatura…</Text>
+          )}
+        </>
       )}
     </ScrollView>
   );
@@ -240,6 +375,12 @@ export function CardInvoiceScreen({
 
 const styles = StyleSheet.create({
   content: { padding: 18, gap: 14, paddingBottom: 32 },
+  cardSelector: { flexDirection: "row", alignItems: "center", gap: 6 },
+  chips: { gap: 8, alignItems: "center" },
+  cardInfo: { flexDirection: "row", gap: 12, padding: 14, borderRadius: 16 },
+  fact: { flex: 1, gap: 4 },
+  list: { borderRadius: 16, overflow: "hidden" },
+  listValue: { alignSelf: "center", marginRight: 12 },
   month: {
     flexDirection: "row",
     alignItems: "center",

@@ -14,7 +14,7 @@ let initializeDatabase,
   processDue,
   confirmCommitment,
   savePurchase;
-let getCardInvoice, payCardInvoice;
+let getCardInvoice, payCardInvoice, invoiceClosingDate, suggestFirstDue;
 let listTransactions,
   removeTransaction,
   setOpeningBalance,
@@ -38,7 +38,12 @@ try {
     module._compile(outputText, filename);
   };
   ({ initializeDatabase } = require("../src/database/initializeDatabase.ts"));
-  ({ getCardInvoice, payCardInvoice } = require("../src/database/planning.ts"));
+  ({
+    getCardInvoice,
+    payCardInvoice,
+    invoiceClosingDate,
+    suggestFirstDue,
+  } = require("../src/database/planning.ts"));
   ({
     getForecast,
     processDue,
@@ -238,4 +243,30 @@ test("pagamento mensal abate apenas parcelas do cartão e mês escolhidos", asyn
   await removeTransaction(db, payment.entry.id);
   assert.equal((await getCardInvoice(db, 1, "2024-01")).remaining, 5000);
   assert.equal(balance(), -30);
+});
+
+test("primeira fatura respeita o fechamento mesmo quando cai no mês anterior", () => {
+  const card = { id: 1, name: "Cartão", due_day: 5, closing_day: 25 };
+  assert.equal(invoiceClosingDate("2024-03", card), "2024-02-25");
+  assert.equal(suggestFirstDue("2024-02-24", card), "2024-03-05");
+  assert.equal(suggestFirstDue("2024-02-25", card), "2024-04-05");
+  assert.equal(
+    suggestFirstDue("2024-02-03", { ...card, closing_day: null }),
+    "2024-02-05",
+  );
+  assert.equal(
+    suggestFirstDue("2024-02-28", { ...card, due_day: 31, closing_day: 20 }),
+    "2024-03-31",
+  );
+});
+
+test("migração acrescenta fechamento opcional sem alterar o vencimento antigo", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.exec(
+    "ALTER TABLE credit_cards DROP COLUMN closing_day; INSERT INTO credit_cards (name, due_day) VALUES ('Legado', 10)",
+  );
+  await initializeDatabase(db);
+  const { card } = await getCardInvoice(db, 1, "2024-01");
+  assert.equal(card.due_day, 10);
+  assert.equal(card.closing_day, null);
 });
