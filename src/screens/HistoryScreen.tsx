@@ -175,9 +175,10 @@ export function HistoryScreen({
     >
       <Header
         title="Histórico"
-        leftActionIcon="menu"
-        leftActionLabel="Ferramentas"
-        onLeftActionPress={() => navigation.navigate("Tools")}
+        showBackButton
+        onBackPress={() => navigation.navigate("Dashboard")}
+        rightActionIcon="menu"
+        onRightActionPress={() => navigation.navigate("Tools")}
         backgroundColor={theme.dark ? "#182943" : "#D6E8FF"}
       />
       <Surface style={styles.filters}>

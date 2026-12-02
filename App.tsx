@@ -72,14 +72,10 @@ export type RootStackParams = {
 
 export type MainTabParams = {
   History: undefined;
-  Launch: undefined;
   Dashboard: undefined;
 };
 
 const Tabs = createBottomTabNavigator<MainTabParams>();
-function LaunchPlaceholder() {
-  return null;
-}
 
 function EntryTypePicker({
   navigation,
@@ -88,7 +84,7 @@ function EntryTypePicker({
   const { bottom } = useSafeAreaInsets();
 
   return (
-    <View style={[styles.pickerOverlay, { paddingBottom: bottom + 52 }]}>
+    <View style={[styles.pickerOverlay, { paddingBottom: bottom + 68 }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Fechar opções de lançamento"
@@ -124,6 +120,18 @@ function EntryTypePicker({
 }
 
 const styles = StyleSheet.create({
+  launchBar: {
+    alignItems: "center",
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  launchButton: {
+    width: 56,
+    height: 46,
+    borderRadius: 23,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   pickerOverlay: {
     flex: 1,
     alignItems: "center",
@@ -142,10 +150,39 @@ function MainTabs({
 }: NativeStackScreenProps<RootStackParams, "MainTabs">) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
 
   return (
     <Tabs.Navigator
       initialRouteName="Dashboard"
+      backBehavior="initialRoute"
+      tabBar={() => (
+        <View
+          style={[
+            styles.launchBar,
+            {
+              paddingBottom: bottom + 8,
+              backgroundColor: theme.colors.surface,
+              borderTopColor: theme.colors.outlineVariant,
+            },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Novo lançamento"
+            onPress={() => navigation.navigate("EntryTypePicker")}
+            style={({ pressed }) => [
+              styles.launchButton,
+              {
+                backgroundColor: theme.colors.primary,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Icon source="plus" color={theme.colors.onPrimary} size={28} />
+          </Pressable>
+        </View>
+      )}
       screenOptions={{
         headerShown: false,
         animation: "shift",
@@ -165,68 +202,14 @@ function MainTabs({
             ],
           },
         }),
-        tabBarActiveTintColor: "#FFFFFF",
-        tabBarActiveBackgroundColor: theme.dark ? "#2458A6" : "#215AC4",
-        tabBarItemStyle: {
-          borderRadius: 14,
-          marginHorizontal: 8,
-          overflow: "hidden",
-        },
-        tabBarLabelStyle: { fontWeight: "700" },
-        tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
-        tabBarStyle: {
-          backgroundColor: theme.colors.surface,
-          borderTopColor: theme.colors.outlineVariant,
-        },
       }}
     >
       <Tabs.Screen
         name="History"
         component={HistoryScreen}
-        options={{
-          title: "Histórico",
-          lazy: false,
-          tabBarIcon: ({ color, size }) => (
-            <Icon source="history" color={color} size={size} />
-          ),
-        }}
+        options={{ lazy: false }}
       />
-      <Tabs.Screen
-        name="Launch"
-        component={LaunchPlaceholder}
-        options={{
-          title: "Novo lançamento",
-          animation: "none",
-          tabBarButton: () => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Novo lançamento"
-              onPress={() => navigation.navigate("EntryTypePicker")}
-              style={{
-                alignSelf: "center",
-                width: 52,
-                height: 46,
-                borderRadius: 23,
-                backgroundColor: theme.colors.primary,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Icon source="plus" color={theme.colors.onPrimary} size={28} />
-            </Pressable>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="Dashboard"
-        component={HomeScreen}
-        options={{
-          title: "Resumo",
-          tabBarIcon: ({ color, size }) => (
-            <Icon source="view-dashboard-outline" color={color} size={size} />
-          ),
-        }}
-      />
+      <Tabs.Screen name="Dashboard" component={HomeScreen} />
     </Tabs.Navigator>
   );
 }
