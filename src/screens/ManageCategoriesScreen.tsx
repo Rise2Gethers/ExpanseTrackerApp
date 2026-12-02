@@ -176,6 +176,14 @@ export default function ManageCategoriesScreen() {
           try {
             await database.withExclusiveTransactionAsync(
               async (transaction) => {
+                await transaction.runAsync(
+                  "UPDATE fixed_plans SET category_id = NULL WHERE category_id = ?",
+                  cat.id,
+                );
+                await transaction.runAsync(
+                  "UPDATE card_purchases SET category_id = NULL WHERE category_id = ?",
+                  cat.id,
+                );
                 const tx = drizzle(transaction);
                 await tx
                   .update(schema.entry)

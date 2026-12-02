@@ -31,6 +31,9 @@ import { SQLiteProvider } from "expo-sqlite";
 
 import { lightTheme, darkTheme } from "./src/theme";
 import { CashFlowScreen } from "./src/screens/CashFlowScreen";
+import { FixedPlansScreen } from "./src/screens/FixedPlansScreen";
+import { CreditCardsScreen } from "./src/screens/CreditCardsScreen";
+import { CardPurchasesScreen } from "./src/screens/CardPurchasesScreen";
 import { ToolsScreen } from "./src/screens/ToolsScreen";
 import { TransactionDetailsScreen } from "./src/screens/TransactionDetailsScreen";
 import { HistoryScreen } from "./src/screens/HistoryScreen";
@@ -50,6 +53,9 @@ export type RootStackParams = {
   MainTabs: undefined;
   Settings: undefined;
   Tools: undefined;
+  FixedPlans: undefined;
+  CreditCards: undefined;
+  CardPurchases: { id: number };
   CashFlow: undefined;
   TransactionDetails: { id: number };
   EntryTypePicker: undefined;
@@ -274,6 +280,21 @@ function AppContent() {
             name="Tools"
             component={ToolsScreen}
             options={{ title: "Ferramentas" }}
+          />
+          <Stack.Screen
+            name="FixedPlans"
+            component={FixedPlansScreen}
+            options={{ title: "Valores fixos" }}
+          />
+          <Stack.Screen
+            name="CreditCards"
+            component={CreditCardsScreen}
+            options={{ title: "Cartões de crédito" }}
+          />
+          <Stack.Screen
+            name="CardPurchases"
+            component={CardPurchasesScreen}
+            options={{ title: "Compras e parcelas" }}
           />
           <Stack.Screen
             name="CashFlow"

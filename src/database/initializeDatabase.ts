@@ -1,4 +1,5 @@
 import type { SQLiteDatabase } from "expo-sqlite";
+import { planningTableSql, processDue } from "./planning";
 
 // Seed das categorias nativas.
 // Cada categoria já inclui o ícone e o createdAt.
@@ -93,6 +94,8 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       );
     `);
 
+      await db.execAsync(planningTableSql);
+
       const columns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(categories)",
       );
@@ -151,6 +154,7 @@ export async function initializeDatabase(db: SQLiteDatabase) {
         "INSERT OR IGNORE INTO wallets (id, value) VALUES (1, 0)",
       );
     });
+    await processDue(db);
   } catch (error) {
     console.error("Erro ao inicializar o banco:", error);
     throw error;

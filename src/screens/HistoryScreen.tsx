@@ -10,6 +10,7 @@ import {
   useTheme,
 } from "react-native-paper";
 import { useFocusEffect } from "@react-navigation/native";
+import { processDue } from "../database/planning";
 import { useSQLiteContext } from "expo-sqlite";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
@@ -62,7 +63,8 @@ export function HistoryScreen({
     useCallback(() => {
       let active = true;
       setStatus((current) => (current === "loaded" ? current : "loading"));
-      listTransactions(database)
+      processDue(database)
+        .then(() => listTransactions(database))
         .then((result) => {
           if (!active) return;
           setTransactions(result);
@@ -113,11 +115,20 @@ export function HistoryScreen({
   function confirmDelete() {
     if (!selected?.size || deleteLock.current) return;
     const ids = [...selected];
+    const scheduled = transactions.some(
+      ({ entry }) =>
+        selected.has(entry.id) &&
+        /^\[(Fixo|Pagamento cartão|Antecipação cartão)\]/.test(
+          entry.description,
+        ),
+    );
     const count =
       ids.length === 1 ? "1 lançamento" : `${ids.length} lançamentos`;
     Alert.alert(
       `Excluir ${count}?`,
-      "O saldo será atualizado automaticamente.",
+      scheduled
+        ? "O saldo será atualizado. As programações e parcelas mantêm suas baixas."
+        : "O saldo será atualizado automaticamente.",
       [
         { text: "Cancelar", style: "cancel" },
         {

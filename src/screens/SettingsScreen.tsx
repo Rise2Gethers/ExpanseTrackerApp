@@ -1,3 +1,4 @@
+import { resetPlanningSql } from "../database/planning";
 import appConfig from "../../app.json";
 import React, { useRef, useState } from "react";
 import { View, StyleSheet, ScrollView, Alert, Image } from "react-native";
@@ -40,6 +41,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
     try {
       await database.withExclusiveTransactionAsync(async (transaction) => {
         await transaction.execAsync(`
+          ${resetPlanningSql}
           DELETE FROM entries;
           DELETE FROM categories;
           DELETE FROM wallets;

@@ -14,10 +14,14 @@ export function TransactionRow({
   selected?: boolean;
 }) {
   const { entry, categoryName, icon } = transaction;
+  const tag = /^\[(Fixo|Pagamento cartão|Antecipação cartão)\]/.exec(
+    entry.description,
+  )?.[1];
+  const date = formatTransactionDate(entry.date);
   return (
     <TransactionItem
-      title={categoryName ?? "Sem categoria"}
-      date={formatTransactionDate(entry.date)}
+      title={categoryName ?? tag ?? "Sem categoria"}
+      date={tag ? `${date} · ${tag}` : date}
       amount={Math.abs(entry.value)}
       type={entry.value >= 0 ? "income" : "outcome"}
       categoryIcon={icon ?? "dots-horizontal"}

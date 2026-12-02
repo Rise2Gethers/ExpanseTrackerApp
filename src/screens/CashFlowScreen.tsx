@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { ActivityIndicator, Surface, Text, useTheme } from "react-native-paper";
 import { useFocusEffect } from "@react-navigation/native";
+import { processDue } from "../database/planning";
 import { useSQLiteContext } from "expo-sqlite";
 import { DateRangeFields } from "../components/DateRangeFields";
 import { listTransactions, type Transaction } from "../database/transactions";
@@ -70,7 +71,8 @@ export function CashFlowScreen() {
     useCallback(() => {
       let active = true;
       setStatus("loading");
-      listTransactions(database)
+      processDue(database)
+        .then(() => listTransactions(database))
         .then((rows) => {
           if (!active) return;
           setTransactions(rows);

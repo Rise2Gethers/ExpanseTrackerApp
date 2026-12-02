@@ -10,6 +10,20 @@ export function ToolsScreen({
     <ScrollView contentContainerStyle={styles.content}>
       <Surface style={styles.card}>
         <List.Item
+          title="Valores fixos"
+          description="Programe receitas e despesas mensais"
+          left={(props) => <List.Icon {...props} icon="calendar-sync" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          onPress={() => navigation.navigate("FixedPlans")}
+        />
+        <List.Item
+          title="Cartões de crédito"
+          description="Gerencie compras, parcelas e antecipações"
+          left={(props) => <List.Icon {...props} icon="credit-card-outline" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          onPress={() => navigation.navigate("CreditCards")}
+        />
+        <List.Item
           title="Gráfico de receitas e despesas"
           description="Compare os valores por período"
           left={(props) => <List.Icon {...props} icon="chart-bar" />}
