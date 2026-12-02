@@ -39,7 +39,6 @@ import { CardPurchasesScreen } from "./src/screens/CardPurchasesScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { refreshReminders } from "./src/notifications/reminders";
 import { OpeningBalanceScreen } from "./src/screens/OpeningBalanceScreen";
-import { CommitmentsScreen } from "./src/screens/CommitmentsScreen";
 import { ToolsScreen } from "./src/screens/ToolsScreen";
 import { TransactionDetailsScreen } from "./src/screens/TransactionDetailsScreen";
 import { HistoryScreen } from "./src/screens/HistoryScreen";
@@ -60,7 +59,6 @@ export type RootStackParams = {
   Settings: undefined;
   Notifications: undefined;
   Tools: undefined;
-  Commitments: undefined;
   OpeningBalance: undefined;
   FixedPlans: undefined;
   CreditCards: undefined;
@@ -322,11 +320,6 @@ function AppContent() {
             name="OpeningBalance"
             component={OpeningBalanceScreen}
             options={{ title: "Saldo inicial" }}
-          />
-          <Stack.Screen
-            name="Commitments"
-            component={CommitmentsScreen}
-            options={{ title: "Compromissos" }}
           />
           <Stack.Screen
             name="CashFlow"

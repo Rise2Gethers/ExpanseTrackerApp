@@ -18,7 +18,6 @@ import {
   type Transaction,
 } from "../database/transactions";
 import {
-  displayDay,
   transactionDay,
   formatCurrency,
   formatTransactionDate,
@@ -28,7 +27,7 @@ import {
   MoneyField,
   parseCents,
 } from "../components/PlanningForm";
-import { parseDay } from "../database/planning";
+import { CalendarDateField } from "../components/CalendarDateField";
 import { refreshReminders } from "../notifications/reminders";
 import type { RootStackParams } from "../../App";
 
@@ -100,11 +99,11 @@ export function TransactionDetailsScreen({
   function saveEdit() {
     if (!draft || !transaction) return;
     const cents = parseCents(draft.value);
-    const day = parseDay(draft.date);
+    const day = draft.date;
     if (!day || day > transactionDay(new Date()) || !cents) {
       Alert.alert(
         "Confira o lançamento",
-        "Informe um valor positivo e a data em DD/MM/AAAA, até hoje.",
+        "Informe um valor positivo e selecione uma data até hoje.",
       );
       return;
     }
@@ -186,11 +185,10 @@ export function TransactionDetailsScreen({
                     value={draft.value}
                     onChangeText={(value) => setDraft({ ...draft, value })}
                   />
-                  <TextInput
-                    mode="outlined"
-                    label="Data (DD/MM/AAAA)"
+                  <CalendarDateField
                     value={draft.date}
-                    onChangeText={(date) => setDraft({ ...draft, date })}
+                    disabled={busy}
+                    onChange={(date) => setDraft({ ...draft, date })}
                   />
                   <TextInput
                     mode="outlined"
@@ -216,7 +214,9 @@ export function TransactionDetailsScreen({
                       value: Math.abs(transaction.entry.value)
                         .toFixed(2)
                         .replace(".", ","),
-                      date: displayDay(transactionDay(transaction.entry.date)),
+                      date:
+                        transactionDay(transaction.entry.date) ||
+                        transactionDay(new Date()),
                     })
                   }
                 >

@@ -1,8 +1,16 @@
 import { refreshReminders } from "../notifications/reminders";
 import React, { useCallback, useState } from "react";
-import { View, StyleSheet, FlatList, Alert, AppState } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
+import {
+  View,
+  StyleSheet,
+  FlatList,
+  Alert,
+  AppState,
+  Pressable,
+} from "react-native";
+import { Icon, Text, useTheme } from "react-native-paper";
 import { Header } from "../components";
+import { PendingSheet } from "../components/PendingSheet";
 import { TransactionRow } from "../components/TransactionRow";
 import {
   listTransactions,
@@ -37,6 +45,11 @@ export function HomeScreen({
   const [forecast, setForecast] =
     useState<Awaited<ReturnType<typeof getForecast>>>();
   const [loadError, setLoadError] = useState(false);
+  const [pendingOpen, setPendingOpen] = useState(false);
+  const today = transactionDay(new Date());
+  const pendingCount =
+    forecast?.upcoming.filter((item) => item.id > 0 && item.due <= today)
+      .length ?? 0;
 
   const fetchData = useCallback(async () => {
     try {
@@ -124,30 +137,80 @@ export function HomeScreen({
           data={entries}
           ListHeaderComponent={
             <>
-              <View
-                style={[
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Saldo registrado: ${formatCurrency(walletBalance)}. Abrir Histórico`}
+                onPress={() => navigation.navigate("History")}
+                android_ripple={{ color: "rgba(255,255,255,0.22)" }}
+                style={({ pressed }) => [
                   styles.walletCard,
-                  { backgroundColor: theme.colors.surface },
+                  {
+                    backgroundColor: theme.dark ? "#1E4789" : "#174791",
+                    opacity: pressed ? 0.9 : 1,
+                  },
                 ]}
               >
-                <Text
-                  variant="labelMedium"
-                  style={{ color: theme.colors.onSurfaceVariant }}
-                >
+                <View style={styles.walletIcon}>
+                  <Icon source="wallet-outline" size={22} color="#FFFFFF" />
+                </View>
+                <Text variant="labelLarge" style={styles.walletLabel}>
                   Saldo registrado
                 </Text>
                 <Text
-                  variant="headlineLarge"
-                  style={{
-                    fontWeight: "bold",
-                    color: walletBalance >= 0 ? "#27AE60" : theme.colors.error,
-                    marginTop: 4,
-                  }}
+                  variant="displaySmall"
+                  style={styles.walletValue}
+                  adjustsFontSizeToFit
+                  numberOfLines={1}
                 >
-                  {walletBalance < 0 ? "-" : ""}R${" "}
-                  {Math.abs(walletBalance).toFixed(2).replace(".", ",")}
+                  {formatCurrency(walletBalance)}
                 </Text>
-              </View>
+                <View style={styles.walletLink}>
+                  <Text variant="labelMedium" style={styles.walletLabel}>
+                    Ver histórico
+                  </Text>
+                  <Icon source="arrow-right" size={15} color="#DEEAFE" />
+                </View>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Abrir Pendências. ${pendingCount} itens aguardando confirmação`}
+                onPress={() => setPendingOpen(true)}
+                style={({ pressed }) => [
+                  styles.pendingTrigger,
+                  { opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.pendingCircle,
+                    { backgroundColor: theme.colors.primaryContainer },
+                  ]}
+                >
+                  <Icon
+                    source="calendar-check-outline"
+                    size={25}
+                    color={theme.colors.onPrimaryContainer}
+                  />
+                  {pendingCount > 0 && (
+                    <View
+                      style={[
+                        styles.pendingBadge,
+                        { backgroundColor: theme.colors.error },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.pendingBadgeText,
+                          { color: theme.colors.onError },
+                        ]}
+                      >
+                        {pendingCount > 99 ? "99+" : pendingCount}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                <Text variant="labelLarge">Pendências</Text>
+              </Pressable>
               {!loadError && forecast && (
                 <View
                   style={[
@@ -188,13 +251,6 @@ export function HomeScreen({
                       em {displayDay(forecast.minimumDay)}
                     </Text>
                   )}
-                  <Button
-                    mode="contained-tonal"
-                    icon="calendar-check-outline"
-                    onPress={() => navigation.navigate("Commitments")}
-                  >
-                    Ver compromissos
-                  </Button>
                 </View>
               )}
               {!!forecast?.upcoming.length && (
@@ -219,9 +275,7 @@ export function HomeScreen({
                           {item.description.replace(/^\[Fixo\] /, "")}
                         </Text>
                         <Text variant="bodySmall">
-                          {item.due < transactionDay(new Date())
-                            ? "Vencido · "
-                            : ""}
+                          {item.due < today ? "Vencido · " : ""}
                           {displayDay(item.due)}
                         </Text>
                       </View>
@@ -265,6 +319,12 @@ export function HomeScreen({
           style={{ flex: 1 }}
         />
       </View>
+      {pendingOpen && (
+        <PendingSheet
+          onClose={() => setPendingOpen(false)}
+          onChanged={fetchData}
+        />
+      )}
     </View>
   );
 }
@@ -272,14 +332,60 @@ export function HomeScreen({
 const styles = StyleSheet.create({
   projection: { marginTop: 12, padding: 16, borderRadius: 16, gap: 6 },
   walletCard: {
-    marginTop: 32,
-    marginBottom: 8,
-    padding: 24,
-    borderRadius: 20,
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
+    marginTop: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 23,
+    borderRadius: 22,
+    alignItems: "center",
+    gap: 5,
+    overflow: "hidden",
   },
+  walletIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  walletLabel: { color: "#DEEAFE", textAlign: "center" },
+  walletValue: {
+    width: "100%",
+    color: "#FFFFFF",
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  walletLink: {
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
+    marginTop: 5,
+  },
+  pendingTrigger: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 13,
+  },
+  pendingCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pendingBadge: {
+    position: "absolute",
+    right: -4,
+    top: -3,
+    minWidth: 21,
+    height: 21,
+    paddingHorizontal: 4,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pendingBadgeText: { fontSize: 11, fontWeight: "700" },
 });
