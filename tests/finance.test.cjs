@@ -249,7 +249,7 @@ test("primeira fatura respeita o fechamento mesmo quando cai no mês anterior", 
   const card = { id: 1, name: "Cartão", due_day: 5, closing_day: 25 };
   assert.equal(invoiceClosingDate("2024-03", card), "2024-02-25");
   assert.equal(suggestFirstDue("2024-02-24", card), "2024-03-05");
-  assert.equal(suggestFirstDue("2024-02-25", card), "2024-03-05");
+  assert.equal(suggestFirstDue("2024-02-25", card), "2024-04-05");
   assert.equal(suggestFirstDue("2024-02-26", card), "2024-04-05");
   assert.equal(
     suggestFirstDue("2024-02-03", { ...card, closing_day: null }),
@@ -284,8 +284,8 @@ test("compra sem ajuste manual é gravada na fatura calculada pelo fechamento", 
     cents: 6000,
     installments: 1,
   };
+  await savePurchase(db, { ...purchase, purchase_date: "2024-03-02" });
   await savePurchase(db, { ...purchase, purchase_date: "2024-03-03" });
-  await savePurchase(db, { ...purchase, purchase_date: "2024-03-04" });
   assert.equal((await getCardInvoice(db, 1, "2024-03")).total, 6000);
   assert.equal((await getCardInvoice(db, 1, "2024-04")).total, 6000);
 });

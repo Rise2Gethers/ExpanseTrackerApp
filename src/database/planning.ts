@@ -109,7 +109,7 @@ export function suggestFirstDue(purchaseDate: string, card: Card) {
   for (const offset of [0, 1]) {
     const due = monthDate(purchaseDate, card.due_day, offset);
     const closing = invoiceClosingDate(due, card);
-    if (closing ? purchaseDate <= closing : purchaseDate < due) return due;
+    if (purchaseDate < (closing ?? due)) return due;
   }
   return monthDate(purchaseDate, card.due_day, 2);
 }
