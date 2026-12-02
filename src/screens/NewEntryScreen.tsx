@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   FlatList,
@@ -55,6 +56,20 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
 
   const [amount, setAmount] = useState<number>(0);
   const [description, setDescription] = useState("");
+  const formScroll = useRef<ScrollView>(null);
+  const descriptionFocused = useRef(false);
+
+  const revealDescription = useCallback(() => {
+    if (descriptionFocused.current) {
+      formScroll.current?.scrollToEnd({ animated: true });
+    }
+  }, []);
+
+  useEffect(() => {
+    const keyboard = Keyboard.addListener("keyboardDidShow", revealDescription);
+    return () => keyboard.remove();
+  }, [revealDescription]);
+
   const [date, setDate] = useState(new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
 
@@ -267,9 +282,11 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView
+        ref={formScroll}
+        onLayout={revealDescription}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         style={[styles.container, { backgroundColor: theme.colors.background }]}
@@ -458,6 +475,13 @@ export function NewEntryScreen({ navigation }: NewEntryScreenProps) {
             placeholder="ex: Lanche com os amigos (opcional)"
             placeholderTextColor={theme.colors.onSurfaceDisabled}
             value={description}
+            onFocus={() => {
+              descriptionFocused.current = true;
+              if (Keyboard.isVisible()) revealDescription();
+            }}
+            onBlur={() => {
+              descriptionFocused.current = false;
+            }}
             onChangeText={setDescription}
             style={[
               styles.inputField,
