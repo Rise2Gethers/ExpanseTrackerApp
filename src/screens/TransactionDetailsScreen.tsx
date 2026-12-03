@@ -1,5 +1,6 @@
+import { KeyboardFormScroll } from "../components/KeyboardForm";
 import { useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import {
   ActivityIndicator,
   Button,
@@ -143,7 +144,7 @@ export function TransactionDetailsScreen({
   }, [database, id]);
 
   return (
-    <ScrollView
+    <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.content}
     >
@@ -242,7 +243,7 @@ export function TransactionDetailsScreen({
         ) : (
           <Text>Lançamento não encontrado.</Text>
         ))}
-    </ScrollView>
+    </KeyboardFormScroll>
   );
 }
 

@@ -1,3 +1,4 @@
+import { KeyboardFormScroll } from "../components/KeyboardForm";
 import { useCallback, useRef, useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import {
@@ -123,7 +124,7 @@ export function CardInvoiceScreen({
   );
 
   return (
-    <ScrollView
+    <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.content}
     >
@@ -369,7 +370,7 @@ export function CardInvoiceScreen({
           )}
         </>
       )}
-    </ScrollView>
+    </KeyboardFormScroll>
   );
 }
 

@@ -1,5 +1,6 @@
+import { KeyboardFormScroll } from "../components/KeyboardForm";
 import { useCallback, useState } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import {
   Button,
   Chip,
@@ -227,7 +228,7 @@ export function FixedPlansScreen() {
   }
 
   return (
-    <ScrollView
+    <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >
@@ -375,7 +376,7 @@ export function FixedPlansScreen() {
           </Button>
         </PlanningCard>
       ))}
-    </ScrollView>
+    </KeyboardFormScroll>
   );
 }
 

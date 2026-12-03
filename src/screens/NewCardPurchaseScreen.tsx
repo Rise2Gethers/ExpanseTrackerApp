@@ -1,5 +1,6 @@
+import { KeyboardFormScroll } from "../components/KeyboardForm";
 import { useCallback, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
+import { Alert, View } from "react-native";
 import { Button, Chip, Text, TextInput } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -97,7 +98,7 @@ export function NewCardPurchaseScreen({
   }
 
   return (
-    <ScrollView
+    <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 18, gap: 14 }}
     >
@@ -194,6 +195,6 @@ export function NewCardPurchaseScreen({
           />
         </PlanningCard>
       )}
-    </ScrollView>
+    </KeyboardFormScroll>
   );
 }

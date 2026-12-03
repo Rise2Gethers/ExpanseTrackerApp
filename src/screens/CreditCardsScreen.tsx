@@ -1,5 +1,6 @@
+import { KeyboardFormScroll } from "../components/KeyboardForm";
 import { useCallback, useState } from "react";
-import { Alert, ScrollView } from "react-native";
+import { Alert } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import {
@@ -75,7 +76,7 @@ export function CreditCardsScreen() {
   }
 
   return (
-    <ScrollView
+    <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >
@@ -151,6 +152,6 @@ export function CreditCardsScreen() {
           </Button>
         </PlanningCard>
       ))}
-    </ScrollView>
+    </KeyboardFormScroll>
   );
 }

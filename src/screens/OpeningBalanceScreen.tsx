@@ -1,5 +1,6 @@
+import { KeyboardFormScroll } from "../components/KeyboardForm";
 import { useCallback, useState } from "react";
-import { Alert, ScrollView } from "react-native";
+import { Alert } from "react-native";
 import { SegmentedButtons, Text, TextInput } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -64,7 +65,7 @@ export function OpeningBalanceScreen({
   }
 
   return (
-    <ScrollView
+    <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 18 }}
     >
@@ -98,6 +99,6 @@ export function OpeningBalanceScreen({
           onCancel={() => navigation.goBack()}
         />
       </PlanningCard>
-    </ScrollView>
+    </KeyboardFormScroll>
   );
 }

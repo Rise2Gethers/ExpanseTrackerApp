@@ -1,6 +1,7 @@
+import { FormDialog, FormDialogActions } from "../components/KeyboardForm";
 import { useCallback, useRef, useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
-import { ActivityIndicator, Button, Dialog, List, Portal, Text, TextInput } from "react-native-paper";
+import { ActivityIndicator, Button, List, Text, TextInput } from "react-native-paper";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSQLiteContext } from "expo-sqlite";
 import { AccountField } from "../components/AccountField";
@@ -87,57 +88,51 @@ export function AccountsScreen({ navigation }: NativeStackScreenProps<RootStackP
           </>
         )}
       </ScrollView>
-      <Portal>
-        <Dialog visible={!!draft} dismissable={!busy} onDismiss={() => setDraft(undefined)}>
-          <Dialog.Title>{draft?.id ? "Renomear conta" : "Adicionar conta"}</Dialog.Title>
-          <Dialog.Content>
-            <TextInput
-              label="Nome da conta"
-              value={draft?.name ?? ""}
-              onChangeText={(name) => setDraft((current) => current && { ...current, name })}
-              maxLength={50}
-              disabled={busy}
-              mode="outlined"
-            />
-          </Dialog.Content>
-          <Dialog.Actions>
-            {draft?.id !== undefined && (
-              <Button disabled={busy} onPress={() => {
-                const { id, name } = draft;
-                if (id === undefined) return;
-                setDraft(undefined);
-                navigation.navigate("OpeningBalance", { accountId: id, accountName: name });
-              }}>Saldo inicial</Button>
-            )}
-            <Button disabled={busy} onPress={() => setDraft(undefined)}>Cancelar</Button>
-            <Button loading={busy} disabled={busy || !draft?.name.trim()} onPress={() => {
-              if (draft) void submit(() => saveAccount(db, draft.name, draft.id));
-            }}>Salvar</Button>
-          </Dialog.Actions>
-        </Dialog>
-        <Dialog visible={!!transfer} dismissable={!busy} onDismiss={() => setTransfer(undefined)}>
-          <Dialog.Title>Transferir entre contas</Dialog.Title>
-          <Dialog.Content>
-            {transfer && accounts && (
-              <View style={{ gap: 8 }}>
-                <AccountField label="Origem" accounts={accounts} value={transfer.from} disabled={busy}
-                  onChange={(from) => setTransfer({ ...transfer, from, to: from === transfer.to ? transfer.from : transfer.to })} />
-                <AccountField label="Destino" accounts={accounts.filter(({ id }) => id !== transfer.from)}
-                  value={transfer.to} disabled={busy} onChange={(to) => setTransfer({ ...transfer, to })} />
-                <MoneyField value={transfer.amount} onChangeText={(amount) => setTransfer({ ...transfer, amount })} />
-              </View>
-            )}
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button disabled={busy} onPress={() => setTransfer(undefined)}>Cancelar</Button>
-            <Button loading={busy} disabled={busy || !transfer || !parseCents(transfer.amount)} onPress={() => {
-              if (transfer) void submit(() => transferBetweenAccounts(
-                db, transfer.from, transfer.to, parseCents(transfer.amount), new Date().toISOString(),
-              ));
-            }}>Transferir</Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+      <FormDialog title={draft?.id ? "Renomear conta" : "Adicionar conta"} visible={!!draft} dismissable={!busy} onDismiss={() => setDraft(undefined)}>
+        <TextInput
+          label="Nome da conta"
+          value={draft?.name ?? ""}
+          onChangeText={(name) => setDraft((current) => current && { ...current, name })}
+          maxLength={50}
+          disabled={busy}
+          mode="outlined"
+        />
+
+        <FormDialogActions>
+          {draft?.id !== undefined && (
+            <Button disabled={busy} onPress={() => {
+              const { id, name } = draft;
+              if (id === undefined) return;
+              setDraft(undefined);
+              navigation.navigate("OpeningBalance", { accountId: id, accountName: name });
+            }}>Saldo inicial</Button>
+          )}
+          <Button disabled={busy} onPress={() => setDraft(undefined)}>Cancelar</Button>
+          <Button loading={busy} disabled={busy || !draft?.name.trim()} onPress={() => {
+            if (draft) void submit(() => saveAccount(db, draft.name, draft.id));
+          }}>Salvar</Button>
+        </FormDialogActions>
+      </FormDialog>
+      <FormDialog title="Transferir entre contas" visible={!!transfer} dismissable={!busy} onDismiss={() => setTransfer(undefined)}>
+        {transfer && accounts && (
+          <View style={{ gap: 8 }}>
+            <AccountField label="Origem" accounts={accounts} value={transfer.from} disabled={busy}
+              onChange={(from) => setTransfer({ ...transfer, from, to: from === transfer.to ? transfer.from : transfer.to })} />
+            <AccountField label="Destino" accounts={accounts.filter(({ id }) => id !== transfer.from)}
+              value={transfer.to} disabled={busy} onChange={(to) => setTransfer({ ...transfer, to })} />
+            <MoneyField value={transfer.amount} onChangeText={(amount) => setTransfer({ ...transfer, amount })} />
+          </View>
+        )}
+
+        <FormDialogActions>
+          <Button disabled={busy} onPress={() => setTransfer(undefined)}>Cancelar</Button>
+          <Button loading={busy} disabled={busy || !transfer || !parseCents(transfer.amount)} onPress={() => {
+            if (transfer) void submit(() => transferBetweenAccounts(
+              db, transfer.from, transfer.to, parseCents(transfer.amount), new Date().toISOString(),
+            ));
+          }}>Transferir</Button>
+        </FormDialogActions>
+      </FormDialog>
     </>
   );
 }

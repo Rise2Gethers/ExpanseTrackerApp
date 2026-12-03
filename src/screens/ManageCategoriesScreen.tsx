@@ -1,12 +1,10 @@
+import { FormDialog, FormDialogActions } from "../components/KeyboardForm";
 import React, { useState, useCallback, useMemo, useRef } from "react";
 import {
   View,
   StyleSheet,
   SectionList,
   Alert,
-  Modal,
-  ScrollView,
-  KeyboardAvoidingView,
   Platform,
 } from "react-native";
 import {
@@ -19,7 +17,6 @@ import {
   useTheme,
   Icon,
   IconButton,
-  Surface,
 } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import { drizzle } from "drizzle-orm/expo-sqlite";
@@ -330,71 +327,56 @@ export default function ManageCategoriesScreen() {
     <View
       style={[styles.container, { backgroundColor: theme.colors.background }]}
     >
-      <Modal
-        transparent
+      <FormDialog
+        title="Editar categoria"
         visible={editing !== null}
-        animationType="fade"
-        onRequestClose={() => {
-          if (!saveLock.current) setEditing(null);
-        }}
+        dismissable={!isLoading}
+        onDismiss={() => setEditing(null)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.editOverlay}
-        >
-          <Surface style={styles.editCard}>
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.editForm}
-            >
-              <Text variant="titleLarge" accessibilityRole="header">
-                Editar categoria
-              </Text>
-              <TextInput
-                label="Nome da categoria"
-                mode="outlined"
-                value={editedName}
-                onChangeText={setEditedName}
-                disabled={isLoading}
-              />
-              <SegmentedButtons
-                value={editedType}
-                onValueChange={setEditedType}
-                buttons={[
-                  { value: "income", label: "Receita", disabled: isLoading },
-                  { value: "expense", label: "Despesa", disabled: isLoading },
-                ]}
-              />
-              {editing && (editedType === "income") !== editing.isIncome && (
-                <Text variant="bodySmall">
-                  A troca de tipo vale para novos lançamentos. Os valores já
-                  registrados são preservados.
-                </Text>
-              )}
-              <CategoryIconPicker
-                value={editedIcon}
-                onChange={setEditedIcon}
-                disabled={isLoading}
-              />
-              <View style={styles.editActions}>
-                <Button disabled={isLoading} onPress={() => setEditing(null)}>
-                  Cancelar
-                </Button>
-                <Button
-                  mode="contained"
-                  disabled={isLoading || !editedName.trim()}
-                  loading={isLoading}
-                  onPress={updateCategory}
-                >
-                  Salvar
-                </Button>
-              </View>
-            </ScrollView>
-          </Surface>
-        </KeyboardAvoidingView>
-      </Modal>
+        <TextInput
+          label="Nome da categoria"
+          mode="outlined"
+          value={editedName}
+          onChangeText={setEditedName}
+          disabled={isLoading}
+        />
+        <SegmentedButtons
+          value={editedType}
+          onValueChange={setEditedType}
+          buttons={[
+            { value: "income", label: "Receita", disabled: isLoading },
+            { value: "expense", label: "Despesa", disabled: isLoading },
+          ]}
+        />
+        {editing && (editedType === "income") !== editing.isIncome && (
+          <Text variant="bodySmall">
+            A troca de tipo vale para novos lançamentos. Os valores já
+            registrados são preservados.
+          </Text>
+        )}
+        <CategoryIconPicker
+          value={editedIcon}
+          onChange={setEditedIcon}
+          disabled={isLoading}
+        />
+        <FormDialogActions>
+          <Button disabled={isLoading} onPress={() => setEditing(null)}>
+            Cancelar
+          </Button>
+          <Button
+            mode="contained"
+            disabled={isLoading || !editedName.trim()}
+            loading={isLoading}
+            onPress={updateCategory}
+          >
+            Salvar
+          </Button>
+        </FormDialogActions>
+      </FormDialog>
 
       <SectionList
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         sections={sections}
         keyExtractor={(item) => String(item.id)}
         renderItem={renderItem}
@@ -501,15 +483,6 @@ export default function ManageCategoriesScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  editOverlay: {
-    flex: 1,
-    justifyContent: "center",
-    padding: 20,
-    backgroundColor: "rgba(0,0,0,0.5)",
-  },
-  editCard: { borderRadius: 20, maxHeight: "95%" },
-  editForm: { gap: 12, padding: 18 },
-  editActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
   listContent: { paddingBottom: 40 },
   form: { padding: 20, borderBottomWidth: 1, marginBottom: 8 },
   input: { marginBottom: 16 },

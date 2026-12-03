@@ -1,3 +1,4 @@
+import { FormDialog, FormDialogActions } from "../components/KeyboardForm";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
@@ -315,38 +316,36 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           </Text>
         </List.Section>
       </ScrollView>
+      <FormDialog
+        title="Colar conteúdo do backup"
+        visible={backupText !== null}
+        dismissable={!dataAction}
+        onDismiss={() => setBackupText(null)}
+      >
+        <TextInput
+          label="Conteúdo do arquivo JSON"
+          mode="outlined"
+          value={backupText ?? ""}
+          onChangeText={setBackupText}
+          multiline
+          numberOfLines={4}
+          style={{ maxHeight: 140 }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          disabled={dataAction}
+        />
+        <FormDialogActions>
+          <Button disabled={dataAction} onPress={() => setBackupText(null)}>Cancelar</Button>
+          <Button
+            disabled={dataAction || !backupText?.trim()}
+            loading={dataAction}
+            onPress={previewPastedBackup}
+          >
+            Ver prévia
+          </Button>
+        </FormDialogActions>
+      </FormDialog>
       <Portal>
-        <Dialog
-          visible={backupText !== null}
-          dismissable={!dataAction}
-          onDismiss={() => setBackupText(null)}
-        >
-          <Dialog.Title>Colar conteúdo do backup</Dialog.Title>
-          <Dialog.Content>
-            <TextInput
-              label="Conteúdo do arquivo JSON"
-              mode="outlined"
-              value={backupText ?? ""}
-              onChangeText={setBackupText}
-              multiline
-              numberOfLines={4}
-              style={{ maxHeight: 140 }}
-              autoCapitalize="none"
-              autoCorrect={false}
-              disabled={dataAction}
-            />
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button disabled={dataAction} onPress={() => setBackupText(null)}>Cancelar</Button>
-            <Button
-              disabled={dataAction || !backupText?.trim()}
-              loading={dataAction}
-              onPress={previewPastedBackup}
-            >
-              Ver prévia
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
         <Dialog
           visible={backup !== null}
           dismissable={!dataAction}
@@ -371,42 +370,40 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             <Button disabled={dataAction} loading={dataAction} onPress={confirmRestore}>Restaurar</Button>
           </Dialog.Actions>
         </Dialog>
-        <Dialog
-          visible={showWipeDialog}
-          dismissable={!wiping}
-          onDismiss={() => setShowWipeDialog(false)}
-        >
-          <Dialog.Title>Apagar todos os dados</Dialog.Title>
-          <Dialog.Content>
-            <Text>
-              Isso apagará os lançamentos e as categorias deste dispositivo e
-              zerará o saldo. A ação é irreversível.
-            </Text>
-            <TextInput
-              label="Digite Apagar todos os dados"
-              mode="outlined"
-              value={confirmation}
-              onChangeText={setConfirmation}
-              autoCapitalize="none"
-              autoCorrect={false}
-              disabled={wiping}
-            />
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button disabled={wiping} onPress={() => setShowWipeDialog(false)}>
-              Cancelar
-            </Button>
-            <Button
-              textColor={theme.colors.error}
-              disabled={wiping || confirmation !== confirmationPhrase}
-              loading={wiping}
-              onPress={handleWipeData}
-            >
-              Apagar
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
       </Portal>
+      <FormDialog
+        title="Apagar todos os dados"
+        visible={showWipeDialog}
+        dismissable={!wiping}
+        onDismiss={() => setShowWipeDialog(false)}
+      >
+        <Text>
+          Isso apagará os lançamentos e as categorias deste dispositivo e
+          zerará o saldo. A ação é irreversível.
+        </Text>
+        <TextInput
+          label="Digite Apagar todos os dados"
+          mode="outlined"
+          value={confirmation}
+          onChangeText={setConfirmation}
+          autoCapitalize="none"
+          autoCorrect={false}
+          disabled={wiping}
+        />
+        <FormDialogActions>
+          <Button disabled={wiping} onPress={() => setShowWipeDialog(false)}>
+            Cancelar
+          </Button>
+          <Button
+            textColor={theme.colors.error}
+            disabled={wiping || confirmation !== confirmationPhrase}
+            loading={wiping}
+            onPress={handleWipeData}
+          >
+            Apagar
+          </Button>
+        </FormDialogActions>
+      </FormDialog>
     </View>
   );
 }
