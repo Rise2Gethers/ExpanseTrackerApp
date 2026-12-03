@@ -1,6 +1,5 @@
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
-import { readAsStringAsync } from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import {
   BackupValidationError,
@@ -49,6 +48,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const [dataAction, setDataAction] = useState(false);
   const dataLock = useRef(false);
   const [backup, setBackup] = useState<Awaited<ReturnType<typeof readBackup>> | null>(null);
+  const [backupText, setBackupText] = useState<string | null>(null);
   const supportsFiles = Platform.OS === "android" || Platform.OS === "ios";
 
   async function handleDataAction(action: () => Promise<void>, failureMessage: string) {
@@ -91,28 +91,55 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
     }, "Não foi possível exportar o arquivo.");
   }
 
+  async function openBackupFile() {
+    if (Platform.OS === "android") {
+      // Read the selected document directly under the Android picker grant.
+      const result = await File.pickFileAsync({ multipleFiles: false });
+      return result.canceled ? null : result.result.textSync();
+    }
+
+    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+    if (result.canceled) return null;
+    const file = new File(result.assets[0].uri);
+    try {
+      return file.textSync();
+    } finally {
+      try {
+        file.delete();
+      } catch (error) {
+        console.warn("Erro ao remover a cópia temporária do backup", error);
+      }
+    }
+  }
+
   function chooseBackup() {
     void handleDataAction(async () => {
-      const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
-      if (result.canceled) return;
-      const uri = result.assets[0].uri;
+      let contents: string | null;
       try {
-        let contents: string;
-        try {
-          contents = await new File(uri).text();
-        } catch {
-          contents = "";
-        }
-        if (!contents.trim()) contents = await readAsStringAsync(uri);
-        setBackup(await readBackup(database, contents));
-      } finally {
-        try {
-          new File(uri).delete();
-        } catch (error) {
-          console.warn("Erro ao remover a cópia temporária do backup", error);
-        }
+        contents = await openBackupFile();
+      } catch (error) {
+        console.warn("Erro ao ler o arquivo selecionado", error);
+        Alert.alert(
+          "Não foi possível ler o arquivo",
+          "Você pode abrir o JSON em um editor de texto e colar o conteúdo completo aqui.",
+          [
+            { text: "Cancelar", style: "cancel" },
+            { text: "Colar conteúdo", onPress: () => setBackupText("") },
+          ],
+        );
+        return;
       }
-    }, "Não foi possível abrir o backup. Salve o arquivo no aparelho e selecione-o pelo app Arquivos.");
+      if (contents !== null) setBackup(await readBackup(database, contents));
+    }, "Não foi possível validar o backup no banco de dados do app.");
+  }
+
+  function previewPastedBackup() {
+    if (!backupText?.trim()) return;
+    void handleDataAction(async () => {
+      const restored = await readBackup(database, backupText.trim());
+      setBackupText(null);
+      setBackup(restored);
+    }, "Não foi possível validar o backup no banco de dados do app.");
   }
 
   function confirmRestore() {
@@ -243,6 +270,13 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
                 onPress={chooseBackup}
               />
               <List.Item
+                title="Colar conteúdo do backup"
+                description="Use o texto completo de um backup JSON"
+                left={(props) => <List.Icon {...props} icon="clipboard-text-outline" />}
+                disabled={dataAction}
+                onPress={() => setBackupText("")}
+              />
+              <List.Item
                 title="Exportar histórico em CSV"
                 description="Abra os lançamentos registrados em uma planilha"
                 left={(props) => <List.Icon {...props} icon="file-delimited-outline" />}
@@ -279,6 +313,37 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
         </List.Section>
       </ScrollView>
       <Portal>
+        <Dialog
+          visible={backupText !== null}
+          dismissable={!dataAction}
+          onDismiss={() => setBackupText(null)}
+        >
+          <Dialog.Title>Colar conteúdo do backup</Dialog.Title>
+          <Dialog.Content>
+            <TextInput
+              label="Conteúdo do arquivo JSON"
+              mode="outlined"
+              value={backupText ?? ""}
+              onChangeText={setBackupText}
+              multiline
+              numberOfLines={4}
+              style={{ maxHeight: 140 }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              disabled={dataAction}
+            />
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button disabled={dataAction} onPress={() => setBackupText(null)}>Cancelar</Button>
+            <Button
+              disabled={dataAction || !backupText?.trim()}
+              loading={dataAction}
+              onPress={previewPastedBackup}
+            >
+              Ver prévia
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
         <Dialog
           visible={backup !== null}
           dismissable={!dataAction}
