@@ -1,7 +1,9 @@
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
+import { readAsStringAsync } from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import {
+  BackupValidationError,
   createBackup,
   exportTransactionsCsv,
   readBackup,
@@ -57,7 +59,10 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
       await action();
     } catch (error) {
       console.warn("Erro ao gerenciar arquivos dos dados", error);
-      Alert.alert("Não foi possível concluir", failureMessage);
+      Alert.alert(
+        "Não foi possível concluir",
+        error instanceof BackupValidationError ? error.message : failureMessage,
+      );
     } finally {
       dataLock.current = false;
       setDataAction(false);
@@ -90,17 +95,24 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
     void handleDataAction(async () => {
       const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
       if (result.canceled) return;
-      const file = new File(result.assets[0].uri);
+      const uri = result.assets[0].uri;
       try {
-        setBackup(await readBackup(database, await file.text()));
+        let contents: string;
+        try {
+          contents = await new File(uri).text();
+        } catch {
+          contents = "";
+        }
+        if (!contents.trim()) contents = await readAsStringAsync(uri);
+        setBackup(await readBackup(database, contents));
       } finally {
         try {
-          file.delete();
+          new File(uri).delete();
         } catch (error) {
           console.warn("Erro ao remover a cópia temporária do backup", error);
         }
       }
-    }, "Selecione um arquivo JSON de backup válido do ExpanseTracker.");
+    }, "Não foi possível abrir o backup. Salve o arquivo no aparelho e selecione-o pelo app Arquivos.");
   }
 
   function confirmRestore() {

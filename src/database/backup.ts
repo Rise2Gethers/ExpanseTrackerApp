@@ -37,11 +37,18 @@ function validValue(value: unknown, column: Column) {
   return column.type === "REAL" || Number.isSafeInteger(value);
 }
 
+export class BackupValidationError extends Error {}
+
 export async function readBackup(database: SQLiteDatabase, text: string): Promise<Backup> {
-  const backup = JSON.parse(text);
+  let backup;
+  try {
+    backup = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    throw new BackupValidationError("O conteúdo do arquivo não é um JSON legível.");
+  }
   if (backup?.format !== format || backup.version !== 1 ||
       typeof backup.createdAt !== "string" || !Number.isFinite(Date.parse(backup.createdAt))) {
-    throw new Error("Formato de backup incompatível");
+    throw new BackupValidationError("Este arquivo usa um formato de backup incompatível.");
   }
   for (const table of tables) {
     const columns = await database.getAllAsync<Column>(`PRAGMA table_info(${table})`);
@@ -50,11 +57,11 @@ export async function readBackup(database: SQLiteDatabase, text: string): Promis
       !row || Object.keys(row).length !== columns.length ||
       columns.some((column) => !validValue(row[column.name], column))
     )) {
-      throw new Error(`Dados inválidos em ${table}`);
+      throw new BackupValidationError(`Os dados de ${table} são incompatíveis com esta versão do app.`);
     }
   }
   if (!backup.tables.wallets.some((row: Row) => row.id === 1)) {
-    throw new Error("Saldo ausente no backup");
+    throw new BackupValidationError("O saldo está ausente no backup.");
   }
   return backup;
 }
