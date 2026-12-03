@@ -17,8 +17,10 @@ import { displayDay, transactionDay } from "../utils/transactionDates";
 
 export function OpeningBalanceScreen({
   navigation,
+  route,
 }: NativeStackScreenProps<RootStackParams, "OpeningBalance">) {
   const db = useSQLiteContext();
+  const accountId = route.params?.accountId;
   const [date, setDate] = useState(() =>
     displayDay(transactionDay(new Date())),
   );
@@ -26,14 +28,14 @@ export function OpeningBalanceScreen({
   const [sign, setSign] = useState("positive");
   const [ready, setReady] = useState(false);
   const refresh = useCallback(async () => {
-    const saved = await getOpeningBalance(db);
+    const saved = await getOpeningBalance(db, accountId);
     if (saved) {
       setDate(displayDay(transactionDay(saved.date)));
       setAmount(Math.abs(saved.value).toFixed(2).replace(".", ","));
       setSign(saved.value < 0 ? "negative" : "positive");
     }
     setReady(true);
-  }, [db]);
+  }, [db, accountId]);
   const { busy, submit } = usePlanningScreen(refresh);
 
   function save() {
@@ -55,6 +57,7 @@ export function OpeningBalanceScreen({
         db,
         sign === "negative" ? -cents : cents,
         `${day}T15:00:00.000Z`,
+        accountId,
       );
       navigation.goBack();
     });
@@ -65,7 +68,7 @@ export function OpeningBalanceScreen({
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 18 }}
     >
-      <PlanningCard title="Saldo na data de referência">
+      <PlanningCard title={route.params?.accountName ?? "Saldo na data de referência"}>
         <Text>
           Informe quanto havia antes dos lançamentos que você já registrou. Esse
           ajuste entra no saldo e fica fora dos totais de receitas e despesas.

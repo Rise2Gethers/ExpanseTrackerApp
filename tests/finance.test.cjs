@@ -24,6 +24,7 @@ let listTransactions,
   setOpeningBalance,
   editManualTransaction;
 let summarizeCashFlow;
+let listAccounts, saveAccount, transferBetweenAccounts;
 let createBackup, readBackup, restoreBackup, exportTransactionsCsv;
 
 try {
@@ -63,6 +64,7 @@ try {
     editManualTransaction,
   } = require("../src/database/transactions.ts"));
   ({ createBackup, readBackup, restoreBackup, exportTransactionsCsv } = require("../src/database/backup.ts"));
+  ({ listAccounts, saveAccount, transferBetweenAccounts } = require("../src/database/accounts.ts"));
   ({ summarizeCashFlow } = require("../src/utils/cashFlow.ts"));
 } finally {
   Module._load = nativeLoader;
@@ -369,7 +371,7 @@ test("backup restaura o saldo, lançamentos e cartões e reverte uma restauraç�
   await assert.rejects(restoreBackup(db, invalid));
   assert.equal(balance(), 42.5);
   assert.equal((await listTransactions(db)).length, 1);
-  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 2 })));
+  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 3 })));
 });
 
 test("CSV preserva acentos, valores e aspas e protege descrições tratadas como fórmulas", async (t) => {
@@ -382,4 +384,46 @@ test("CSV preserva acentos, valores e aspas e protege descrições tratadas como
     "\uFEFFData;Categoria;Descrição;Tipo;Valor (BRL);Origem\r\n" +
       "03/12/2026;\"\";\"'=1+1;\"\"café\"\"\";Despesa;-12,34;Manual\r\n"
   );
+});
+
+test("transferência move saldo entre contas, aparece uma vez e não entra no fluxo de caixa", async (t) => {
+  const { db, balance } = await ledger(t);
+  const date = "2026-12-03T12:00:00Z";
+  await saveAccount(db, "Segundo banco");
+  await setOpeningBalance(db, 185000, date);
+  await setOpeningBalance(db, 15000, date, 2);
+  await assert.rejects(transferBetweenAccounts(db, 1, 1, 35000, date));
+  await assert.rejects(transferBetweenAccounts(db, 1, 999, 35000, date));
+
+  await transferBetweenAccounts(db, 1, 2, 35000, date);
+  assert.deepEqual((await listAccounts(db)).map(({ balance }) => balance), [1500, 500]);
+  assert.equal(balance(), 2000);
+  const rows = await listTransactions(db);
+  const transfers = rows.filter((row) => row.transfer);
+  assert.equal(transfers.length, 1);
+  assert.equal(transfers[0].transfer.cents, 35000);
+  assert.equal(summarizeCashFlow(rows, { start: "", end: "" }).series.length, 0);
+  await assert.rejects(editManualTransaction(db, transfers[0].entry.id, "", 1, date));
+
+  const backup = await readBackup(db, JSON.stringify(await createBackup(db)));
+  await removeTransaction(db, transfers[0].entry.id);
+  assert.deepEqual((await listAccounts(db)).map(({ balance }) => balance), [1850, 150]);
+  await restoreBackup(db, backup);
+  assert.deepEqual((await listAccounts(db)).map(({ balance }) => balance), [1500, 500]);
+  assert.equal(balance(), 2000);
+});
+
+test("backup da versão anterior restaura lançamentos na conta padrão", async (t) => {
+  const { db, balance } = await ledger(t);
+  await setOpeningBalance(db, 4250, "2026-12-03T12:00:00Z");
+  const legacy = await createBackup(db);
+  legacy.version = 1;
+  delete legacy.tables.transfers;
+  delete legacy.tables.accounts;
+  for (const row of legacy.tables.entries) delete row.account_id;
+  await saveAccount(db, "Outra conta");
+  await restoreBackup(db, await readBackup(db, JSON.stringify(legacy)));
+  assert.deepEqual((await listAccounts(db)).map(({ balance }) => balance), [42.5]);
+  assert.equal(balance(), 42.5);
+  assert.equal((await listTransactions(db))[0].entry.accountId, 1);
 });

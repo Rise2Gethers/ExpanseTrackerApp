@@ -33,6 +33,7 @@ import {
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 
 import { lightTheme, darkTheme } from "./src/theme";
+import { AccountsScreen } from "./src/screens/AccountsScreen";
 import { CashFlowScreen } from "./src/screens/CashFlowScreen";
 import { FixedPlansScreen } from "./src/screens/FixedPlansScreen";
 import { CreditCardsScreen } from "./src/screens/CreditCardsScreen";
@@ -60,9 +61,10 @@ const Stack = createNativeStackNavigator<RootStackParams>();
 export type RootStackParams = {
   MainTabs: undefined;
   Settings: undefined;
+  Accounts: undefined;
   Notifications: undefined;
   Tools: undefined;
-  OpeningBalance: undefined;
+  OpeningBalance: { accountId: number; accountName: string } | undefined;
   FixedPlans: undefined;
   CreditCards: undefined;
   ManageCards: undefined;
@@ -313,6 +315,7 @@ function AppContent() {
             component={SettingsScreen}
             options={{ headerShown: false }}
           />
+          <Stack.Screen name="Accounts" component={AccountsScreen} options={{ title: "Contas" }} />
           <Stack.Screen
             name="Notifications"
             component={NotificationsScreen}

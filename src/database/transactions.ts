@@ -1,7 +1,8 @@
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
-import { category, entry, entryOrigin, wallet } from "./schemas/productSchema";
+import { primaryAccountId } from "./accounts";
+import { account, category, entry, entryOrigin, transfer, wallet } from "./schemas/productSchema";
 
 function transactionQuery(database: SQLiteDatabase) {
   return drizzle(database)
@@ -10,10 +11,14 @@ function transactionQuery(database: SQLiteDatabase) {
       categoryName: category.name,
       icon: category.icon,
       origin: entryOrigin,
+      accountName: account.name,
+      transfer,
     })
     .from(entry)
     .leftJoin(category, eq(entry.categoryId, category.id))
     .leftJoin(entryOrigin, eq(entry.id, entryOrigin.entryId))
+    .leftJoin(account, eq(entry.accountId, account.id))
+    .leftJoin(transfer, eq(entry.id, transfer.entryId))
     .$dynamic();
 }
 
@@ -63,6 +68,7 @@ export async function removeTransactions(
           );
         }
       }
+      await db.delete(transfer).where(inArray(transfer.entryId, chunk));
       await db.delete(entryOrigin).where(inArray(entryOrigin.entryId, chunk));
       const removed = await db
         .delete(entry)
@@ -96,6 +102,7 @@ export async function editManualTransaction(
     if (
       !current ||
       current.origin ||
+      current.transfer ||
       /^\[(Fixo|Pagamento cartão|Antecipação cartão)\]/.test(
         current.entry.description,
       )
@@ -116,9 +123,10 @@ export async function editManualTransaction(
   });
 }
 
-export async function getOpeningBalance(database: SQLiteDatabase) {
+export async function getOpeningBalance(database: SQLiteDatabase, accountId = primaryAccountId) {
   return database.getFirstAsync<{ id: number; value: number; date: string }>(
-    "SELECT e.id, e.value, e.date FROM entries e JOIN entry_origins o ON o.entry_id = e.id WHERE o.kind = 'opening'",
+    "SELECT e.id, e.value, e.date FROM entries e JOIN entry_origins o ON o.entry_id = e.id WHERE o.kind = 'opening' AND e.account_id = ?",
+    accountId,
   );
 }
 
@@ -126,10 +134,14 @@ export async function setOpeningBalance(
   database: SQLiteDatabase,
   cents: number,
   date: string,
+  accountId = primaryAccountId,
 ) {
   if (!Number.isSafeInteger(cents)) throw Error("Informe um saldo válido.");
   await database.withExclusiveTransactionAsync(async (tx) => {
-    const current = await getOpeningBalance(tx);
+    if (!(await tx.getFirstAsync("SELECT id FROM accounts WHERE id = ?", accountId))) {
+      throw Error("Conta não encontrada.");
+    }
+    const current = await getOpeningBalance(tx, accountId);
     const value = cents / 100;
     if (current) {
       await tx.runAsync(
@@ -140,9 +152,10 @@ export async function setOpeningBalance(
       );
     } else {
       const record = await tx.runAsync(
-        "INSERT INTO entries (description, date, value) VALUES ('Saldo inicial', ?, ?)",
+        "INSERT INTO entries (description, date, value, account_id) VALUES ('Saldo inicial', ?, ?, ?)",
         date,
         value,
+        accountId,
       );
       await tx.runAsync(
         "INSERT INTO entry_origins (entry_id, kind, source_id) VALUES (?, 'opening', 0)",

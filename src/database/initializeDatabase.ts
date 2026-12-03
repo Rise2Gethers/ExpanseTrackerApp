@@ -1,3 +1,4 @@
+import { accountTablesSql, transferTableSql } from "./accounts";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { planningTableSql, processDue } from "./planning";
 
@@ -94,6 +95,12 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       );
     `);
 
+      await db.execAsync(accountTablesSql);
+      const entryColumns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(entries)");
+      if (!entryColumns.some(({ name }) => name === "account_id")) {
+        await db.execAsync("ALTER TABLE entries ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1");
+      }
+      await db.execAsync(transferTableSql);
       await db.execAsync(planningTableSql);
       const fixedColumns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(fixed_plans)",

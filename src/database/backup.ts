@@ -1,17 +1,18 @@
 import type { SQLiteDatabase } from "expo-sqlite";
+import { defaultAccountName, primaryAccountId } from "./accounts";
 import { listTransactions } from "./transactions";
 import { displayDay, transactionDay } from "../utils/transactionDates";
 
 const tables = [
-  "categories", "wallets", "entries", "fixed_plans", "credit_cards",
+  "categories", "wallets", "accounts", "entries", "fixed_plans", "credit_cards",
   "card_purchases", "card_installments", "fixed_occurrences", "entry_origins",
-  "notification_preferences",
+  "notification_preferences", "transfers",
 ] as const;
 const format = "expanse-tracker-backup";
 type Row = Record<string, string | number | null>;
 type Backup = {
   format: typeof format;
-  version: 1;
+  version: 2;
   createdAt: string;
   tables: Record<(typeof tables)[number], Row[]>;
 };
@@ -19,7 +20,7 @@ type Column = { name: string; type: string; pk: number; notnull: number };
 
 export async function createBackup(database: SQLiteDatabase) {
   const backup: Backup = {
-    format, version: 1, createdAt: new Date().toISOString(),
+    format, version: 2, createdAt: new Date().toISOString(),
     tables: {} as Backup["tables"],
   };
   await database.withExclusiveTransactionAsync(async (transaction) => {
@@ -46,9 +47,17 @@ export async function readBackup(database: SQLiteDatabase, text: string): Promis
   } catch {
     throw new BackupValidationError("O conteúdo do arquivo não é um JSON legível.");
   }
-  if (backup?.format !== format || backup.version !== 1 ||
+  if (backup?.format !== format || (backup.version !== 1 && backup.version !== 2) ||
       typeof backup.createdAt !== "string" || !Number.isFinite(Date.parse(backup.createdAt))) {
     throw new BackupValidationError("Este arquivo usa um formato de backup incompatível.");
+  }
+  if (backup.version === 1 && Array.isArray(backup.tables?.entries)) {
+    backup.tables.accounts = [{ id: primaryAccountId, name: defaultAccountName }];
+    backup.tables.entries = backup.tables.entries.map((row: unknown) =>
+      row && typeof row === "object" ? { ...row, account_id: primaryAccountId } : row,
+    );
+    backup.tables.transfers = [];
+    backup.version = 2;
   }
   for (const table of tables) {
     const columns = await database.getAllAsync<Column>(`PRAGMA table_info(${table})`);
@@ -62,6 +71,11 @@ export async function readBackup(database: SQLiteDatabase, text: string): Promis
   }
   if (!backup.tables.wallets.some((row: Row) => row.id === 1)) {
     throw new BackupValidationError("O saldo está ausente no backup.");
+  }
+  const accountIds = new Set(backup.tables.accounts.map((row: Row) => row.id));
+  if (!accountIds.has(primaryAccountId) ||
+      backup.tables.entries.some((row: Row) => !accountIds.has(row.account_id))) {
+    throw new BackupValidationError("Há lançamentos vinculados a contas ausentes no backup.");
   }
   return backup;
 }
@@ -99,7 +113,7 @@ function csvText(value: string) {
 }
 
 export async function exportTransactionsCsv(database: SQLiteDatabase) {
-  const rows = (await listTransactions(database)).map(({ entry, categoryName, origin }) => {
+  const rows = (await listTransactions(database)).map(({ entry, categoryName, origin, transfer }) => {
     const day = transactionDay(entry.date);
     const source = origin?.kind === "fixed" ? "Fixo" :
       origin?.kind === "installment" ? "Cartão" : "Manual";
@@ -107,9 +121,9 @@ export async function exportTransactionsCsv(database: SQLiteDatabase) {
       day ? displayDay(day) : "",
       csvText(categoryName ?? ""),
       csvText(entry.description),
-      entry.value < 0 ? "Despesa" : "Entrada",
-      entry.value.toFixed(2).replace(".", ","),
-      source,
+      transfer ? "Transferência" : entry.value < 0 ? "Despesa" : "Entrada",
+      (transfer ? transfer.cents / 100 : entry.value).toFixed(2).replace(".", ","),
+      transfer ? "Entre contas" : source,
     ].join(";");
   });
   return "\uFEFF" + ["Data;Categoria;Descrição;Tipo;Valor (BRL);Origem", ...rows, ""].join("\r\n");

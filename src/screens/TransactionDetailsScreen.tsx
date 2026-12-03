@@ -54,6 +54,7 @@ export function TransactionDetailsScreen({
   const canEdit =
     transaction &&
     !kind &&
+    !transaction.transfer &&
     !/^\[(Fixo|Pagamento cartão|Antecipação cartão)\]/.test(
       transaction.entry.description,
     );
@@ -154,27 +155,30 @@ export function TransactionDetailsScreen({
         (transaction ? (
           <Surface style={styles.card}>
             <Icon
-              source={transaction.icon ?? "dots-horizontal"}
+              source={transaction.transfer ? "swap-horizontal" : transaction.icon ?? "dots-horizontal"}
               size={30}
               color={theme.colors.primary}
             />
             <Text variant="titleLarge">
-              {kind === "opening"
+              {transaction.transfer ? "Transferência" : kind === "opening"
                 ? "Saldo inicial"
                 : (transaction.categoryName ?? "Sem categoria")}
             </Text>
             <Text variant="headlineMedium">
-              {formatCurrency(transaction.entry.value)}
+              {formatCurrency(transaction.transfer ? transaction.transfer.cents / 100 : transaction.entry.value)}
             </Text>
             <Text>
-              {kind === "opening"
+              {transaction.transfer ? "Entre contas" : kind === "opening"
                 ? "Ajuste de abertura"
                 : transaction.entry.value >= 0
                   ? "Receita"
                   : "Despesa"}{" "}
               · {formatTransactionDate(transaction.entry.date)}
             </Text>
-            <Text variant="labelLarge">Descrição</Text>
+            {!transaction.transfer && transaction.accountName && (
+              <Text>Conta · {transaction.accountName}</Text>
+            )}
+            <Text variant="labelLarge">{transaction.transfer ? "Origem → Destino" : "Descrição"}</Text>
             <Text selectable>
               {transaction.entry.description.trim() || "Sem descrição"}
             </Text>

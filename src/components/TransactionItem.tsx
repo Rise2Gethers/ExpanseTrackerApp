@@ -6,7 +6,7 @@ interface TransactionItemProps {
   title: string;
   date?: string;
   amount: number;
-  type: "income" | "outcome";
+  type: "income" | "outcome" | "transfer";
   categoryIcon?: string;
   onPress?: () => void;
   onLongPress?: () => void;
@@ -25,7 +25,7 @@ export const TransactionItem = ({
 }: TransactionItemProps) => {
   const theme = useTheme();
 
-  const amountColor = type === "outcome" ? theme.colors.error : "#4CAF50";
+  const amountColor = type === "transfer" ? theme.colors.primary : type === "outcome" ? theme.colors.error : "#4CAF50";
 
   const formattedAmount = `R$ ${amount.toFixed(2).replace(".", ",")}`;
 
@@ -58,7 +58,7 @@ export const TransactionItem = ({
             fontWeight: "bold",
           }}
         >
-          {type === "outcome" ? "- " : "+ "}
+          {type === "transfer" ? "" : type === "outcome" ? "- " : "+ "}
           {formattedAmount}
         </Text>
       )}

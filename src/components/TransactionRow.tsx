@@ -13,11 +13,18 @@ export function TransactionRow({
   onLongPress?: () => void;
   selected?: boolean;
 }) {
-  const { entry, categoryName, icon } = transaction;
+  const { entry, categoryName, icon, transfer } = transaction;
   const tag = /^\[(Fixo|Pagamento cartão|Antecipação cartão)\]/.exec(
     entry.description,
   )?.[1];
   const date = formatTransactionDate(entry.date);
+  if (transfer) {
+    return (
+      <TransactionItem title="Transferência" date={`${entry.description} · ${date}`}
+        amount={transfer.cents / 100} type="transfer" categoryIcon="swap-horizontal"
+        onPress={onPress} onLongPress={onLongPress} selected={selected} />
+    );
+  }
   return (
     <TransactionItem
       title={

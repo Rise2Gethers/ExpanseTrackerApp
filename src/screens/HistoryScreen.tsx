@@ -85,18 +85,20 @@ export function HistoryScreen({
   const filtered = useMemo(() => {
     if (rangeInvalid) return [];
     const terms = normalize(search.trim()).split(/\s+/).filter(Boolean);
-    return transactions.filter(({ entry, categoryName }) => {
+    return transactions.filter(({ entry, categoryName, transfer, accountName }) => {
       if (!matchesRange(entry.date, range)) return false;
+      if (transfer && type !== "all") return false;
       if (type === "income" && entry.value < 0) return false;
       if (type === "expense" && entry.value >= 0) return false;
       if (!terms.length) return true;
       const text = normalize(
         [
-          categoryName ?? "Sem categoria",
+          transfer ? "Transferência" : categoryName ?? "Sem categoria",
+          accountName,
           entry.description,
           formatTransactionDate(entry.date),
           transactionDay(entry.date),
-          entry.value.toFixed(2).replace(".", ","),
+          (transfer ? transfer.cents / 100 : entry.value).toFixed(2).replace(".", ","),
         ].join(" "),
       );
       return terms.every((term) => text.includes(term));

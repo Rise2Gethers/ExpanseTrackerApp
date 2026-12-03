@@ -20,6 +20,7 @@ export const entry = sqliteTable("entries", {
   description: text("description").notNull(),
   categoryId: integer("category_id").references(() => category.id),
   date: text("date").notNull(),
+  accountId: integer("account_id").notNull().default(1),
   value: real("value").notNull(),
 });
 
@@ -32,4 +33,16 @@ export const entryOrigin = sqliteTable("entry_origins", {
   entryId: integer("entry_id").primaryKey(),
   kind: text("kind", { enum: ["fixed", "installment", "opening"] }).notNull(),
   sourceId: integer("source_id").notNull(),
+});
+
+export const account = sqliteTable("accounts", {
+  id: integer("id").primaryKey(),
+  name: text("name").notNull(),
+});
+
+export const transfer = sqliteTable("transfers", {
+  entryId: integer("entry_id").primaryKey(),
+  fromAccountId: integer("from_account_id").notNull(),
+  toAccountId: integer("to_account_id").notNull(),
+  cents: integer("cents").notNull(),
 });

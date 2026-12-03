@@ -8,7 +8,7 @@ import {
   AppState,
   Pressable,
 } from "react-native";
-import { Icon, Text, useTheme } from "react-native-paper";
+import { Button, Icon, Text, useTheme } from "react-native-paper";
 import { Header } from "../components";
 import { PendingSheet } from "../components/PendingSheet";
 import { TransactionRow } from "../components/TransactionRow";
@@ -175,6 +175,14 @@ export function HomeScreen({
                   <Icon source="arrow-right" size={15} color="#DEEAFE" />
                 </View>
               </Pressable>
+              <Button
+                compact
+                icon="bank-outline"
+                style={{ alignSelf: "flex-end" }}
+                onPress={() => navigation.navigate("Accounts")}
+              >
+                Ver contas
+              </Button>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Abrir Pendências. ${pendingCount} itens aguardando confirmação`}

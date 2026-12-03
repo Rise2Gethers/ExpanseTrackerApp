@@ -37,6 +37,8 @@ import {
   DEFAULT_CATEGORY_ICON,
 } from "../components/CategoryIconPicker";
 import * as schema from "../database/schemas/productSchema";
+import { accountChoices, primaryAccountId } from "../database/accounts";
+import { AccountField } from "../components/AccountField";
 import { InputAmount } from "../components/index";
 
 type Category = typeof schema.category.$inferSelect;
@@ -60,6 +62,8 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
   const database = useSQLiteContext();
   const db = useMemo(() => drizzle(database, { schema }), [database]);
 
+  const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof accountChoices>>>([]);
+  const [accountId, setAccountId] = useState(primaryAccountId);
   const [amount, setAmount] = useState<number>(0);
   const [description, setDescription] = useState("");
   const formScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -105,6 +109,8 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
 
     async function fetchInitialData() {
       try {
+        const choices = await accountChoices(database);
+        if (active) setAccounts(choices);
         // 1. Todas as categorias do banco
         const cats = await db
           .select()
@@ -148,7 +154,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
     return () => {
       active = false;
     };
-  }, [db, isIncome]);
+  }, [database, db, isIncome]);
 
   async function createCategory() {
     const name = categoryName.trim();
@@ -202,7 +208,11 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
       const finalAmount = selectedCategory.isIncome ? amount : -amount;
       await database.withExclusiveTransactionAsync(async (transaction) => {
         const tx = drizzle(transaction, { schema });
+        if (!(await transaction.getFirstAsync("SELECT id FROM accounts WHERE id = ?", accountId))) {
+          throw new Error("A conta selecionada não está disponível.");
+        }
         await tx.insert(schema.entry).values({
+          accountId,
           description: description.trim(),
           categoryId: selectedCategory.id,
           date: date.toISOString(),
@@ -315,6 +325,12 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
         <View style={styles.amountContainer}>
           <InputAmount value={amount} onChangeValue={setAmount} />
         </View>
+
+        {accounts.length > 1 && (
+          <View style={{ gap: 6, marginBottom: 16 }}>
+            <AccountField label="Conta" accounts={accounts} value={accountId} onChange={setAccountId} disabled={saving} />
+          </View>
+        )}
 
         {/* Título da seção de categorias */}
         <Text

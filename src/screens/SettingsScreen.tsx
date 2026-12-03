@@ -160,7 +160,10 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
       await database.withExclusiveTransactionAsync(async (transaction) => {
         await transaction.execAsync(`
           ${resetPlanningSql}
+          DELETE FROM transfers;
           DELETE FROM entries;
+          DELETE FROM accounts;
+          INSERT INTO accounts (id, name) VALUES (1, 'Conta principal');
           DELETE FROM categories;
           DELETE FROM wallets;
           INSERT INTO wallets (id, value) VALUES (1, 0);
