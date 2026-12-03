@@ -137,7 +137,7 @@ export function CashFlowScreen() {
         </Surface>
       }
       ListEmptyComponent={
-        visible ? <Text>Nenhum lançamento no período.</Text> : null
+        visible ? <Text>Nenhum lançamento no período.</Text> : undefined
       }
       renderItem={({ item }) => (
         <Surface style={styles.card}>

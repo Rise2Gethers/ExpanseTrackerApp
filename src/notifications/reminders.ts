@@ -1,8 +1,8 @@
-// O ponto de entrada do SDK 54 inicializa o registro de push remoto.
-import cancelScheduledNotificationAsync from "expo-notifications/build/cancelScheduledNotificationAsync";
-import getAllScheduledNotificationsAsync from "expo-notifications/build/getAllScheduledNotificationsAsync";
-import scheduleNotificationAsync from "expo-notifications/build/scheduleNotificationAsync";
-import setNotificationChannelAsync from "expo-notifications/build/setNotificationChannelAsync";
+// Importa apenas as APIs locais para evitar inicializar push remoto no Expo Go.
+import { cancelScheduledNotificationAsync } from "expo-notifications/build/cancelScheduledNotificationAsync";
+import { getAllScheduledNotificationsAsync } from "expo-notifications/build/getAllScheduledNotificationsAsync";
+import { scheduleNotificationAsync } from "expo-notifications/build/scheduleNotificationAsync";
+import { setNotificationChannelAsync } from "expo-notifications/build/setNotificationChannelAsync";
 import { AndroidImportance } from "expo-notifications/build/NotificationChannelManager.types";
 import {
   getPermissionsAsync,

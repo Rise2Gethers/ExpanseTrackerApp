@@ -62,7 +62,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
 
   const [amount, setAmount] = useState<number>(0);
   const [description, setDescription] = useState("");
-  const formScroll = useRef<ScrollView>(null);
+  const formScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const descriptionFocused = useRef(false);
 
   const revealDescription = useCallback(() => {
@@ -100,49 +100,55 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
   const saveLock = useRef(false);
   const categoryLock = useRef(false);
 
-  const fetchInitialData = useCallback(async () => {
-    try {
-      // 1. Todas as categorias do banco
-      const cats = await db
-        .select()
-        .from(schema.category)
-        .where(eq(schema.category.isIncome, isIncome));
-      setAllCategories(cats);
-
-      // 2. Top 5 por frequência de uso
-      // Fazemos um LEFT JOIN de categories → entries e contamos quantas entries
-      // cada categoria tem. As 5 com mais uso ficam no topo da NewEntry.
-      // Se uma categoria nunca foi usada, ela entra com count=0 e fica no final.
-      const usageCounts = await db
-        .select({
-          categoryId: schema.entry.categoryId,
-          count: sql<number>`COUNT(${schema.entry.id})`,
-        })
-        .from(schema.entry)
-        .groupBy(schema.entry.categoryId);
-
-      // Monta um mapa { categoryId → count } para lookup rápido
-      const countMap: Record<number, number> = {};
-      for (const row of usageCounts) {
-        if (row.categoryId != null) countMap[row.categoryId] = row.count;
-      }
-
-      // Ordena todas as categorias por uso decrescente, depois pega as 5 primeiras
-      const sorted = [...cats].sort(
-        (a, b) => (countMap[b.id] ?? 0) - (countMap[a.id] ?? 0),
-      );
-      setTopCategories(sorted.slice(0, 5));
-
-      // Pré-seleciona a primeira do top
-      setSelectedCategory(sorted[0] ?? null);
-    } catch (error) {
-      console.error("Erro ao carregar dados iniciais:", error);
-    }
-  }, [db, isIncome]);
-
   useEffect(() => {
+    let active = true;
+
+    async function fetchInitialData() {
+      try {
+        // 1. Todas as categorias do banco
+        const cats = await db
+          .select()
+          .from(schema.category)
+          .where(eq(schema.category.isIncome, isIncome));
+        if (active) setAllCategories(cats);
+
+        // 2. Top 5 por frequência de uso
+        // Fazemos um LEFT JOIN de categories → entries e contamos quantas entries
+        // cada categoria tem. As 5 com mais uso ficam no topo da NewEntry.
+        // Se uma categoria nunca foi usada, ela entra com count=0 e fica no final.
+        const usageCounts = await db
+          .select({
+            categoryId: schema.entry.categoryId,
+            count: sql<number>`COUNT(${schema.entry.id})`,
+          })
+          .from(schema.entry)
+          .groupBy(schema.entry.categoryId);
+
+        // Monta um mapa { categoryId → count } para lookup rápido
+        const countMap: Record<number, number> = {};
+        for (const row of usageCounts) {
+          if (row.categoryId != null) countMap[row.categoryId] = row.count;
+        }
+
+        // Ordena todas as categorias por uso decrescente, depois pega as 5 primeiras
+        const sorted = [...cats].sort(
+          (a, b) => (countMap[b.id] ?? 0) - (countMap[a.id] ?? 0),
+        );
+        if (!active) return;
+        setTopCategories(sorted.slice(0, 5));
+
+        // Pré-seleciona a primeira do top
+        setSelectedCategory(sorted[0] ?? null);
+      } catch (error) {
+        console.error("Erro ao carregar dados iniciais:", error);
+      }
+    }
+
     void fetchInitialData();
-  }, [fetchInitialData]);
+    return () => {
+      active = false;
+    };
+  }, [db, isIncome]);
 
   async function createCategory() {
     const name = categoryName.trim();

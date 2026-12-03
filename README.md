@@ -70,31 +70,21 @@ src/
 
 ## 🚀 How to Run
 
-Prerequisites: **Node.js (LTS)**, **Git**, and the **Expo Go** app on your phone.
+This branch uses **Expo SDK 58**. Install **Node.js 24.3 or later on the 24.x LTS line**, **Git**, and **Expo Go for SDK 58** on your phone.
 
-1. **Clone the repository:**
+In Windows PowerShell:
 
-   ```bash
-   git clone [https://github.com/Rise2Gethers/ExpanseTrackerApp.git](https://github.com/Rise2Gethers/ExpanseTrackerApp.git)
-   cd ExpanseTrackerApp
-   ```
+```powershell
+git clone --branch feature/expo-sdk-58 https://github.com/Rise2Gethers/ExpanseTrackerApp.git
+cd ExpanseTrackerApp
+npm.cmd ci
+npx.cmd expo start --go --clear
+```
 
-2. **Install dependencies:**
-
-   ```bash
-   npm install
-   # or
-   yarn install
-   ```
-
-3. **Run the project:**
-
-   ```bash
-   npx expo start
-   ```
-
-4. **Test:**
-   Scan the QR Code displayed in the terminal using the Expo Go app (Android/iOS).
+If you already cloned the repository, run `git fetch origin` and
+`git switch feature/expo-sdk-58` from the project folder before installing
+dependencies. Connect the computer and phone to the same Wi-Fi network and
+scan the QR code in Expo Go.
 
 ---
 
