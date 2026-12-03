@@ -14,6 +14,7 @@ import {
 } from "expo-notifications/build/NotificationPermissions.types";
 import { setNotificationHandler } from "expo-notifications/build/NotificationsHandler";
 import { SchedulableTriggerInputTypes } from "expo-notifications/build/Notifications.types";
+import { isRunningInExpoGo } from "expo";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { Platform } from "react-native";
 import { monthDate } from "../database/planning";
@@ -35,12 +36,24 @@ if (supported) {
   });
 }
 
-async function channel() {
-  if (Platform.OS === "android") {
-    await setNotificationChannelAsync(channelId, {
+let useDefaultChannel = false;
+
+async function reminderChannel() {
+  if (Platform.OS !== "android" || useDefaultChannel) return undefined;
+  try {
+    const channel = await setNotificationChannelAsync(channelId, {
       name: "Lembretes financeiros",
       importance: AndroidImportance.HIGH,
     });
+    return channel?.id;
+  } catch (error) {
+    // expo/expo#53907: o Expo Go 58 pode falhar ao acessar canais no Android.
+    // Sem um ID explícito, a entrega usa o canal padrão do cliente.
+    if (!isRunningInExpoGo() || !String(error).includes("NullPointerException")) {
+      throw error;
+    }
+    useDefaultChannel = true;
+    return undefined;
   }
 }
 
@@ -51,11 +64,15 @@ function allowed(permissions: NotificationPermissionsStatus) {
   );
 }
 
-export async function requestReminderPermission() {
-  if (!supported) return false;
-  await channel();
+async function ensureReminderPermission() {
   const current = await getPermissionsAsync();
   return allowed(current) || allowed(await requestPermissionsAsync());
+}
+
+export async function requestReminderPermission() {
+  if (!supported) return false;
+  await reminderChannel();
+  return ensureReminderPermission();
 }
 
 export async function getReminderSettings(db: SQLiteDatabase) {
@@ -170,7 +187,7 @@ export function syncReminders(db: SQLiteDatabase) {
   if (!supported) return Promise.resolve();
   const job = queue.then(async () => {
     const { enabled, permitted } = await getReminderSettings(db);
-    if (enabled && permitted) await channel();
+    const activeChannel = enabled && permitted ? await reminderChannel() : undefined;
     const desired = new Map(
       (enabled && permitted ? await upcomingReminders(db) : []).map((item) => [
         item.id,
@@ -181,8 +198,12 @@ export function syncReminders(db: SQLiteDatabase) {
       if (!existing.identifier.startsWith(prefix)) continue;
       if (existing.identifier === testId && permitted) continue;
       const item = desired.get(existing.identifier);
+      const existingChannel = existing.trigger && "channelId" in existing.trigger
+        ? existing.trigger.channelId ?? undefined
+        : undefined;
       if (
         item &&
+        existingChannel === activeChannel &&
         existing.content.title === item.title &&
         existing.content.body === item.body
       ) {
@@ -199,7 +220,7 @@ export function syncReminders(db: SQLiteDatabase) {
         trigger: {
           type: SchedulableTriggerInputTypes.DATE,
           date: item.at,
-          channelId,
+          channelId: activeChannel,
         },
       });
     }
@@ -215,7 +236,9 @@ export function refreshReminders(db: SQLiteDatabase) {
 }
 
 export async function scheduleReminderTest() {
-  if (!(await requestReminderPermission())) return false;
+  if (!supported) return false;
+  const activeChannel = await reminderChannel();
+  if (!(await ensureReminderPermission())) return false;
   await cancelScheduledNotificationAsync(testId);
   await scheduleNotificationAsync({
     identifier: testId,
@@ -227,7 +250,7 @@ export async function scheduleReminderTest() {
     trigger: {
       type: SchedulableTriggerInputTypes.TIME_INTERVAL,
       seconds: 10,
-      channelId,
+      channelId: activeChannel,
     },
   });
   return true;
