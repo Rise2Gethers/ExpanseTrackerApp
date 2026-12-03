@@ -1,5 +1,5 @@
 import { FormDialog, FormDialogActions } from "../components/KeyboardForm";
-import * as DocumentPicker from "expo-document-picker";
+import { pickTextFile } from "../utils/pickTextFile";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import {
@@ -92,32 +92,11 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
     }, "Não foi possível exportar o arquivo.");
   }
 
-  async function openBackupFile() {
-    if (Platform.OS === "android") {
-      // Read the selected document directly under the Android picker grant.
-      const result = await File.pickFileAsync({ multipleFiles: false });
-      return result.canceled ? null : result.result.textSync();
-    }
-
-    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
-    if (result.canceled) return null;
-    const file = new File(result.assets[0].uri);
-    try {
-      return file.textSync();
-    } finally {
-      try {
-        file.delete();
-      } catch (error) {
-        console.warn("Erro ao remover a cópia temporária do backup", error);
-      }
-    }
-  }
-
   function chooseBackup() {
     void handleDataAction(async () => {
       let contents: string | null;
       try {
-        contents = await openBackupFile();
+        contents = await pickTextFile();
       } catch (error) {
         console.warn("Erro ao ler o arquivo selecionado", error);
         Alert.alert(
@@ -286,6 +265,13 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
                 left={(props) => <List.Icon {...props} icon="file-delimited-outline" />}
                 disabled={dataAction}
                 onPress={() => shareData("csv")}
+              />
+              <List.Item
+                title="Importar lançamentos em CSV"
+                description="Revise os registros e escolha a conta de destino"
+                left={(props) => <List.Icon {...props} icon="file-import-outline" />}
+                disabled={dataAction}
+                onPress={() => navigation.navigate("ImportCsv")}
               />
             </List.Section>
             <Divider style={styles.divider} />

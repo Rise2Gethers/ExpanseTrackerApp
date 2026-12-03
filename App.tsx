@@ -33,6 +33,7 @@ import {
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 
 import { lightTheme, darkTheme } from "./src/theme";
+import { ImportCsvScreen } from "./src/screens/ImportCsvScreen";
 import { AccountsScreen } from "./src/screens/AccountsScreen";
 import { CashFlowScreen } from "./src/screens/CashFlowScreen";
 import { FixedPlansScreen } from "./src/screens/FixedPlansScreen";
@@ -62,6 +63,7 @@ export type RootStackParams = {
   MainTabs: undefined;
   Settings: undefined;
   Accounts: undefined;
+  ImportCsv: undefined;
   Notifications: undefined;
   Tools: undefined;
   OpeningBalance: { accountId: number; accountName: string } | undefined;
@@ -315,6 +317,7 @@ function AppContent() {
             component={SettingsScreen}
             options={{ headerShown: false }}
           />
+          <Stack.Screen name="ImportCsv" component={ImportCsvScreen} options={{ title: "Importar lançamentos" }} />
           <Stack.Screen name="Accounts" component={AccountsScreen} options={{ title: "Contas" }} />
           <Stack.Screen
             name="Notifications"

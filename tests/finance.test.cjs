@@ -25,6 +25,7 @@ let listTransactions,
   editManualTransaction;
 let summarizeCashFlow;
 let listAccounts, saveAccount, transferBetweenAccounts;
+let parseTransactionsCsv, planCsvImport, importCsvTransactions;
 let createBackup, readBackup, restoreBackup, exportTransactionsCsv;
 
 try {
@@ -65,6 +66,7 @@ try {
   } = require("../src/database/transactions.ts"));
   ({ createBackup, readBackup, restoreBackup, exportTransactionsCsv } = require("../src/database/backup.ts"));
   ({ listAccounts, saveAccount, transferBetweenAccounts } = require("../src/database/accounts.ts"));
+  ({ parseTransactionsCsv, planCsvImport, importCsvTransactions } = require("../src/database/importCsv.ts"));
   ({ summarizeCashFlow } = require("../src/utils/cashFlow.ts"));
 } finally {
   Module._load = nativeLoader;
@@ -426,4 +428,42 @@ test("backup da versão anterior restaura lançamentos na conta padrão", async 
   assert.deepEqual((await listAccounts(db)).map(({ balance }) => balance), [42.5]);
   assert.equal(balance(), 42.5);
   assert.equal((await listTransactions(db))[0].entry.accountId, 1);
+});
+
+test("CSV importa na conta selecionada e evita duplicação ao repetir o arquivo", async (t) => {
+  const { db, balance } = await ledger(t);
+  await saveAccount(db, "Banco");
+  const file = "\uFEFFData;Categoria;Descrição;Tipo;Valor (BRL);Origem\r\n" +
+    '03/12/2026;Alimentação;"Café; pão";Despesa;12,50;Manual\r\n' +
+    '03/12/2026;Alimentação;"Café; pão";Despesa;12,50;Manual\r\n' +
+    '2026-12-03;;"Um\ncrédito";Entrada;1.500,00;Manual\r\n' +
+    "03/12/2026;;Entre contas;Transferência;10,00;Entre contas\r\n" +
+    "03/12/2026;;Saldo inicial;Entrada;10,00;Manual\r\n";
+  const parsed = parseTransactionsCsv(file);
+  assert.deepEqual(parsed.errors, []);
+  assert.equal(parsed.skipped, 2);
+  const preview = await planCsvImport(db, 2, parsed.entries);
+  assert.equal(preview.toImport.length, 3);
+  assert.equal(preview.uncategorized, 1);
+  assert.equal(await importCsvTransactions(db, 2, parsed.entries), 3);
+  assert.equal(await importCsvTransactions(db, 2, parsed.entries), 0);
+  assert.equal(balance(), 1475);
+  assert.deepEqual((await listAccounts(db)).map((account) => account.balance), [0, 1475]);
+  assert.equal((await listTransactions(db)).filter((row) => row.entry.accountId === 2).length, 3);
+  assert.equal((await planCsvImport(db, 1, parsed.entries)).duplicates, 0);
+});
+
+test("CSV aceita vírgula como delimitador e sinal no valor e identifica datas e formatos inválidos", () => {
+  const parsed = parseTransactionsCsv('Data,Descrição,Valor\n2026-12-05,"Mercado, feira",-29.90\n31/02/2026,Ruim,4.20\n');
+  assert.deepEqual(parsed.entries, [{ day: "2026-12-05", description: "Mercado, feira", category: "", cents: -2990 }]);
+  assert.match(parsed.errors[0], /Registro 3/);
+  assert.throws(() => parseTransactionsCsv('Data;Descrição;Valor\n2026-12-05;"Faltou fechar;12'), /aspas/);
+});
+
+test("CSV exportado sinaliza saldo inicial para evitar reimportá-lo", async (t) => {
+  const { db } = await ledger(t);
+  await setOpeningBalance(db, 10000, "2026-12-03T12:00:00Z");
+  const parsed = parseTransactionsCsv(await exportTransactionsCsv(db));
+  assert.equal(parsed.skipped, 1);
+  assert.equal(parsed.entries.length, 0);
 });

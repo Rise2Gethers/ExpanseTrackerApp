@@ -116,7 +116,7 @@ export async function exportTransactionsCsv(database: SQLiteDatabase) {
   const rows = (await listTransactions(database)).map(({ entry, categoryName, origin, transfer }) => {
     const day = transactionDay(entry.date);
     const source = origin?.kind === "fixed" ? "Fixo" :
-      origin?.kind === "installment" ? "Cartão" : "Manual";
+      origin?.kind === "installment" ? "Cartão" : origin?.kind === "opening" ? "Saldo inicial" : "Manual";
     return [
       day ? displayDay(day) : "",
       csvText(categoryName ?? ""),
