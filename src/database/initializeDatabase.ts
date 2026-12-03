@@ -1,3 +1,4 @@
+import { budgetGoalTablesSql } from "./budgetGoals";
 import { accountTablesSql, transferTableSql } from "./accounts";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { planningTableSql, processDue } from "./planning";
@@ -102,6 +103,7 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       }
       await db.execAsync(transferTableSql);
       await db.execAsync(planningTableSql);
+      await db.execAsync(budgetGoalTablesSql);
       const fixedColumns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(fixed_plans)",
       );

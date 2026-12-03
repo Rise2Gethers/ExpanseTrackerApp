@@ -144,6 +144,8 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           DELETE FROM entries;
           DELETE FROM accounts;
           INSERT INTO accounts (id, name) VALUES (1, 'Conta principal');
+          DELETE FROM category_budgets;
+          DELETE FROM savings_goals;
           DELETE FROM categories;
           DELETE FROM wallets;
           INSERT INTO wallets (id, value) VALUES (1, 0);

@@ -10,6 +10,13 @@ export function ToolsScreen({
     <ScrollView contentContainerStyle={styles.content}>
       <Surface style={styles.card}>
         <List.Item
+          title="Limites e metas"
+          description="Acompanhe gastos por categoria e o valor guardado"
+          left={(props) => <List.Icon {...props} icon="target" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          onPress={() => navigation.navigate("FinancialPlan")}
+        />
+        <List.Item
           title="Gráfico de receitas e despesas"
           description="Compare os valores por período"
           left={(props) => <List.Icon {...props} icon="chart-bar" />}

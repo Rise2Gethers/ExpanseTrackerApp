@@ -1,3 +1,4 @@
+import { removeCategoryBudget } from "../database/budgetGoals";
 import { FormDialog, FormDialogActions } from "../components/KeyboardForm";
 import React, { useState, useCallback, useMemo, useRef } from "react";
 import {
@@ -164,7 +165,10 @@ export default function ManageCategoriesScreen() {
         ? `"${cat.name}" possui lançamentos. Eles ficarão sem categoria. Continuar?`
         : `Apagar a categoria "${cat.name}"?`;
 
-    Alert.alert("Apagar categoria", msg, [
+    const budget = await database.getFirstAsync(
+      "SELECT category_id FROM category_budgets WHERE category_id = ?", cat.id,
+    );
+    Alert.alert("Apagar categoria", budget ? msg + " O limite mensal também será removido." : msg, [
       { text: "Cancelar", style: "cancel" },
       {
         text: "Apagar",
@@ -190,6 +194,7 @@ export default function ManageCategoriesScreen() {
                   .update(schema.entry)
                   .set({ categoryId: null })
                   .where(eq(schema.entry.categoryId, cat.id));
+                await removeCategoryBudget(transaction, cat.id);
                 await tx
                   .delete(schema.category)
                   .where(eq(schema.category.id, cat.id));

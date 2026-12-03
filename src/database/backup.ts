@@ -6,13 +6,13 @@ import { displayDay, transactionDay } from "../utils/transactionDates";
 const tables = [
   "categories", "wallets", "accounts", "entries", "fixed_plans", "credit_cards",
   "card_purchases", "card_installments", "fixed_occurrences", "entry_origins",
-  "notification_preferences", "transfers",
+  "notification_preferences", "transfers", "category_budgets", "savings_goals",
 ] as const;
 const format = "expanse-tracker-backup";
 type Row = Record<string, string | number | null>;
 type Backup = {
   format: typeof format;
-  version: 2;
+  version: 3;
   createdAt: string;
   tables: Record<(typeof tables)[number], Row[]>;
 };
@@ -20,7 +20,7 @@ type Column = { name: string; type: string; pk: number; notnull: number };
 
 export async function createBackup(database: SQLiteDatabase) {
   const backup: Backup = {
-    format, version: 2, createdAt: new Date().toISOString(),
+    format, version: 3, createdAt: new Date().toISOString(),
     tables: {} as Backup["tables"],
   };
   await database.withExclusiveTransactionAsync(async (transaction) => {
@@ -47,7 +47,7 @@ export async function readBackup(database: SQLiteDatabase, text: string): Promis
   } catch {
     throw new BackupValidationError("O conteúdo do arquivo não é um JSON legível.");
   }
-  if (backup?.format !== format || (backup.version !== 1 && backup.version !== 2) ||
+  if (backup?.format !== format || (backup.version !== 1 && backup.version !== 2 && backup.version !== 3) ||
       typeof backup.createdAt !== "string" || !Number.isFinite(Date.parse(backup.createdAt))) {
     throw new BackupValidationError("Este arquivo usa um formato de backup incompatível.");
   }
@@ -58,6 +58,11 @@ export async function readBackup(database: SQLiteDatabase, text: string): Promis
     );
     backup.tables.transfers = [];
     backup.version = 2;
+  }
+  if (backup.version === 2 && backup.tables && typeof backup.tables === "object") {
+    backup.tables.category_budgets = [];
+    backup.tables.savings_goals = [];
+    backup.version = 3;
   }
   for (const table of tables) {
     const columns = await database.getAllAsync<Column>(`PRAGMA table_info(${table})`);

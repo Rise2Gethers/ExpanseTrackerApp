@@ -25,6 +25,7 @@ let listTransactions,
   editManualTransaction;
 let summarizeCashFlow;
 let listAccounts, saveAccount, transferBetweenAccounts;
+let listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal;
 let parseTransactionsCsv, planCsvImport, importCsvTransactions;
 let createBackup, readBackup, restoreBackup, exportTransactionsCsv;
 
@@ -67,6 +68,7 @@ try {
   ({ createBackup, readBackup, restoreBackup, exportTransactionsCsv } = require("../src/database/backup.ts"));
   ({ listAccounts, saveAccount, transferBetweenAccounts } = require("../src/database/accounts.ts"));
   ({ parseTransactionsCsv, planCsvImport, importCsvTransactions } = require("../src/database/importCsv.ts"));
+  ({ listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal } = require("../src/database/budgetGoals.ts"));
   ({ summarizeCashFlow } = require("../src/utils/cashFlow.ts"));
 } finally {
   Module._load = nativeLoader;
@@ -373,7 +375,7 @@ test("backup restaura o saldo, lançamentos e cartões e reverte uma restauraç�
   await assert.rejects(restoreBackup(db, invalid));
   assert.equal(balance(), 42.5);
   assert.equal((await listTransactions(db)).length, 1);
-  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 3 })));
+  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 4 })));
 });
 
 test("CSV preserva acentos, valores e aspas e protege descrições tratadas como fórmulas", async (t) => {
@@ -466,4 +468,44 @@ test("CSV exportado sinaliza saldo inicial para evitar reimportá-lo", async (t)
   const parsed = parseTransactionsCsv(await exportTransactionsCsv(db));
   assert.equal(parsed.skipped, 1);
   assert.equal(parsed.entries.length, 0);
+});
+
+test("limite recorrente soma despesas no mês de Brasília e ignora entradas e transferências", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  const category = sqlite.prepare("SELECT id FROM categories WHERE name = 'Alimentação'").get().id;
+  const insert = sqlite.prepare("INSERT INTO entries (description, category_id, date, value, account_id) VALUES ('Teste', ?, ?, ?, ?)");
+  await saveAccount(db, "Outra conta");
+  insert.run(category, "2026-12-01T02:59:00Z", -10, 1);
+  insert.run(category, "2026-12-01T03:00:00Z", -12.25, 1);
+  insert.run(category, "2027-01-01T02:59:00Z", -9.50, 2);
+  insert.run(category, "2027-01-01T03:00:00Z", -8, 2);
+  insert.run(category, "2026-12-15T14:00:00Z", 20, 1);
+  await transferBetweenAccounts(db, 1, 2, 5000, "2026-12-03T12:00:00Z");
+  await saveCategoryBudget(db, category, 2000);
+  assert.equal((await listCategoryBudgets(db, "2026-11"))[0].spentCents, 1000);
+  assert.deepEqual((await listCategoryBudgets(db, "2026-12"))[0], {
+    categoryId: category, name: "Alimentação", limitCents: 2000, spentCents: 2175,
+  });
+  assert.equal((await listCategoryBudgets(db, "2027-01"))[0].spentCents, 800);
+});
+
+test("meta preserva saldo e progresso no backup; backups antigos seguem utilizáveis", async (t) => {
+  const { db, sqlite, balance } = await ledger(t);
+  await setOpeningBalance(db, 10000, "2026-12-03T12:00:00Z");
+  await saveSavingsGoal(db, { name: "Reserva", targetCents: 50000, savedCents: 20000 });
+  const [goal] = await listSavingsGoals(db);
+  assert.equal(balance(), 100);
+  await saveSavingsGoal(db, { ...goal, savedCents: 55000 });
+  const backup = await readBackup(db, JSON.stringify(await createBackup(db)));
+  sqlite.exec("DELETE FROM savings_goals");
+  await restoreBackup(db, backup);
+  assert.equal((await listSavingsGoals(db))[0].savedCents, 55000);
+  assert.equal(balance(), 100);
+  const legacy = structuredClone(backup);
+  legacy.version = 2;
+  delete legacy.tables.category_budgets;
+  delete legacy.tables.savings_goals;
+  await restoreBackup(db, await readBackup(db, JSON.stringify(legacy)));
+  assert.equal((await listSavingsGoals(db)).length, 0);
+  assert.equal(balance(), 100);
 });
