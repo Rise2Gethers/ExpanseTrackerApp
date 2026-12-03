@@ -1,8 +1,17 @@
+import * as DocumentPicker from "expo-document-picker";
+import { File, Paths } from "expo-file-system";
+import * as Sharing from "expo-sharing";
+import {
+  createBackup,
+  exportTransactionsCsv,
+  readBackup,
+  restoreBackup,
+} from "../database/backup";
 import { refreshReminders } from "../notifications/reminders";
 import { resetPlanningSql } from "../database/planning";
 import appConfig from "../../app.json";
 import React, { useRef, useState } from "react";
-import { View, StyleSheet, ScrollView, Alert, Image } from "react-native";
+import { View, StyleSheet, ScrollView, Alert, Image, Platform } from "react-native";
 import {
   Text,
   Avatar,
@@ -35,8 +44,77 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const wipeLock = useRef(false);
   const confirmationPhrase = "Apagar todos os dados";
 
+  const [dataAction, setDataAction] = useState(false);
+  const dataLock = useRef(false);
+  const [backup, setBackup] = useState<Awaited<ReturnType<typeof readBackup>> | null>(null);
+  const supportsFiles = Platform.OS === "android" || Platform.OS === "ios";
+
+  async function handleDataAction(action: () => Promise<void>, failureMessage: string) {
+    if (dataLock.current || wipeLock.current) return;
+    dataLock.current = true;
+    setDataAction(true);
+    try {
+      await action();
+    } catch (error) {
+      console.warn("Erro ao gerenciar arquivos dos dados", error);
+      Alert.alert("Não foi possível concluir", failureMessage);
+    } finally {
+      dataLock.current = false;
+      setDataAction(false);
+    }
+  }
+
+  function shareData(kind: "json" | "csv") {
+    void handleDataAction(async () => {
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert("Compartilhamento indisponível", "O dispositivo não oferece um destino para o arquivo.");
+        return;
+      }
+      const contents = kind === "json"
+        ? JSON.stringify(await createBackup(database))
+        : await exportTransactionsCsv(database);
+      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const type = kind === "json" ? "backup" : "historico";
+      const file = new File(Paths.cache, `expanse-${type}-${timestamp}.${kind}`);
+      file.create();
+      await file.write(contents);
+      await Sharing.shareAsync(file.uri, {
+        mimeType: kind === "json" ? "application/json" : "text/csv",
+        UTI: kind === "json" ? "public.json" : "public.comma-separated-values-text",
+        dialogTitle: kind === "json" ? "Salvar backup" : "Exportar histórico",
+      });
+    }, "Não foi possível exportar o arquivo.");
+  }
+
+  function chooseBackup() {
+    void handleDataAction(async () => {
+      const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+      if (result.canceled) return;
+      const file = new File(result.assets[0].uri);
+      try {
+        setBackup(await readBackup(database, await file.text()));
+      } finally {
+        try {
+          file.delete();
+        } catch (error) {
+          console.warn("Erro ao remover a cópia temporária do backup", error);
+        }
+      }
+    }, "Selecione um arquivo JSON de backup válido do ExpanseTracker.");
+  }
+
+  function confirmRestore() {
+    if (!backup) return;
+    void handleDataAction(async () => {
+      await restoreBackup(database, backup);
+      setBackup(null);
+      refreshReminders(database);
+      Alert.alert("Backup restaurado", "Os dados do arquivo estão disponíveis neste aparelho.");
+    }, "O backup não pôde ser restaurado. Os dados atuais foram preservados.");
+  }
+
   async function handleWipeData() {
-    if (confirmation !== confirmationPhrase || wipeLock.current) return;
+    if (confirmation !== confirmationPhrase || wipeLock.current || dataLock.current) return;
     wipeLock.current = true;
     setWiping(true);
     try {
@@ -134,6 +212,36 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
 
         <Divider style={styles.divider} />
 
+        {supportsFiles && (
+          <>
+            <List.Section>
+              <List.Subheader>Seus dados</List.Subheader>
+              <List.Item
+                title="Salvar backup"
+                description="Crie uma cópia dos lançamentos, cartões e fixos"
+                left={(props) => <List.Icon {...props} icon="database-export-outline" />}
+                disabled={dataAction}
+                onPress={() => shareData("json")}
+              />
+              <List.Item
+                title="Restaurar backup"
+                description="Recupere os dados de um arquivo JSON do app"
+                left={(props) => <List.Icon {...props} icon="database-import-outline" />}
+                disabled={dataAction}
+                onPress={chooseBackup}
+              />
+              <List.Item
+                title="Exportar histórico em CSV"
+                description="Abra os lançamentos registrados em uma planilha"
+                left={(props) => <List.Icon {...props} icon="file-delimited-outline" />}
+                disabled={dataAction}
+                onPress={() => shareData("csv")}
+              />
+            </List.Section>
+            <Divider style={styles.divider} />
+          </>
+        )}
+
         <List.Section>
           <List.Subheader style={{ color: theme.colors.error }}>
             Zona de Perigo
@@ -144,6 +252,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             textColor={theme.colors.error}
             style={{ borderColor: theme.colors.error, marginHorizontal: 16 }}
             icon="delete-outline"
+            disabled={dataAction}
             onPress={() => {
               setConfirmation("");
               setShowWipeDialog(true);
@@ -158,6 +267,30 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
         </List.Section>
       </ScrollView>
       <Portal>
+        <Dialog
+          visible={backup !== null}
+          dismissable={!dataAction}
+          onDismiss={() => setBackup(null)}
+        >
+          <Dialog.Title>Restaurar backup</Dialog.Title>
+          <Dialog.Content>
+            {backup && (
+              <>
+                <Text>
+                  Backup de {new Date(backup.createdAt).toLocaleString("pt-BR")}
+                </Text>
+                <Text style={{ marginVertical: 12 }}>
+                  {backup.tables.entries.length} lançamentos · {backup.tables.credit_cards.length} cartões · {backup.tables.fixed_plans.length} fixos
+                </Text>
+              </>
+            )}
+            <Text>Ao restaurar, os dados atuais deste aparelho serão substituídos pelos dados do arquivo.</Text>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button disabled={dataAction} onPress={() => setBackup(null)}>Cancelar</Button>
+            <Button disabled={dataAction} loading={dataAction} onPress={confirmRestore}>Restaurar</Button>
+          </Dialog.Actions>
+        </Dialog>
         <Dialog
           visible={showWipeDialog}
           dismissable={!wiping}

@@ -24,6 +24,7 @@ let listTransactions,
   setOpeningBalance,
   editManualTransaction;
 let summarizeCashFlow;
+let createBackup, readBackup, restoreBackup, exportTransactionsCsv;
 
 try {
   Module._load = function (name, ...args) {
@@ -61,6 +62,7 @@ try {
     setOpeningBalance,
     editManualTransaction,
   } = require("../src/database/transactions.ts"));
+  ({ createBackup, readBackup, restoreBackup, exportTransactionsCsv } = require("../src/database/backup.ts"));
   ({ summarizeCashFlow } = require("../src/utils/cashFlow.ts"));
 } finally {
   Module._load = nativeLoader;
@@ -78,6 +80,13 @@ async function ledger(t) {
     runAsync: async (sql, ...args) => {
       const { changes, lastInsertRowid } = sqlite.prepare(sql).run(...args);
       return { changes, lastInsertRowId: Number(lastInsertRowid) };
+    },
+    async prepareAsync(sql) {
+      const statement = sqlite.prepare(sql);
+      return {
+        executeAsync: async (args) => statement.run(...args),
+        finalizeAsync: async () => {},
+      };
     },
     prepareSync(sql) {
       const statement = sqlite.prepare(sql);
@@ -337,4 +346,40 @@ test("parcelas entram no dia do fechamento, inclusive quando vencem no mês segu
   assert.equal(closed[0].closingDate, "2024-02-25");
   assert.equal(closed[0].due, "2024-03-05");
   assert.equal((await listPendingCommitments(db, "2024-03-06")).length, 2);
+});
+
+test("backup restaura o saldo, lançamentos e cartões e reverte uma restauração inválida", async (t) => {
+  const { db, sqlite, balance } = await ledger(t);
+  sqlite.exec(`
+    UPDATE wallets SET value = 42.5 WHERE id = 1;
+    INSERT INTO entries (description, date, value)
+      VALUES ('Mercado', '2026-12-03T12:00:00Z', -7.5);
+    INSERT INTO credit_cards (name, due_day, closing_day) VALUES ('Cartão', 10, 3);
+  `);
+  const backup = await readBackup(db, JSON.stringify(await createBackup(db)));
+  sqlite.exec("DELETE FROM entries; DELETE FROM credit_cards; UPDATE wallets SET value = 0;");
+  await restoreBackup(db, backup);
+  assert.equal(balance(), 42.5);
+  assert.equal((await listTransactions(db))[0].entry.description, "Mercado");
+  assert.equal(sqlite.prepare("SELECT closing_day FROM credit_cards").get().closing_day, 3);
+
+  const invalid = structuredClone(backup);
+  invalid.tables.entries.push(invalid.tables.entries[0]);
+  invalid.tables.wallets[0].value = 999;
+  await assert.rejects(restoreBackup(db, invalid));
+  assert.equal(balance(), 42.5);
+  assert.equal((await listTransactions(db)).length, 1);
+  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 2 })));
+});
+
+test("CSV preserva acentos, valores e aspas e protege descrições tratadas como fórmulas", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.prepare("INSERT INTO entries (description, date, value) VALUES (?, ?, ?)").run(
+    '=1+1;"café"', "2026-12-03T12:00:00Z", -12.34
+  );
+  assert.equal(
+    await exportTransactionsCsv(db),
+    "\uFEFFData;Categoria;Descrição;Tipo;Valor (BRL);Origem\r\n" +
+      "03/12/2026;\"\";\"'=1+1;\"\"café\"\"\";Despesa;-12,34;Manual\r\n"
+  );
 });
