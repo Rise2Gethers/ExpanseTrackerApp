@@ -117,7 +117,8 @@ export async function transferBetweenAccounts(
 }
 
 // Só exclui contas vazias: sem lançamentos (inclusive saldo inicial) e sem
-// transferências. A conta principal nunca é excluída.
+// transferências, e sem cartões ou valores fixos ligados a ela. A conta
+// principal nunca é excluída.
 export async function deleteAccount(database: SQLiteDatabase, id: number) {
   if (id === primaryAccountId)
     throw new Error("A conta principal não pode ser excluída.");
@@ -125,14 +126,18 @@ export async function deleteAccount(database: SQLiteDatabase, id: number) {
     const used = await tx.getFirstAsync(
       `SELECT 1 FROM entries WHERE account_id = ?
        UNION ALL SELECT 1 FROM transfers WHERE from_account_id = ? OR to_account_id = ?
+       UNION ALL SELECT 1 FROM credit_cards WHERE account_id = ?
+       UNION ALL SELECT 1 FROM fixed_plans WHERE account_id = ?
        LIMIT 1`,
+      id,
+      id,
       id,
       id,
       id,
     );
     if (used) {
       throw new Error(
-        "Esta conta tem lançamentos ou transferências. Exclua-os antes de remover a conta.",
+        "Esta conta tem lançamentos, transferências, cartões ou valores fixos vinculados. Remova-os ou troque a conta deles antes.",
       );
     }
     await tx.runAsync("DELETE FROM accounts WHERE id = ?", id);

@@ -97,9 +97,7 @@ export function AccountsScreen({
               <List.Item
                 key={id}
                 title={name}
-                description={
-                  id === 1 ? "Conta padrão · fixos e faturas" : undefined
-                }
+                description={id === 1 ? "Conta padrão" : undefined}
                 left={(props) => (
                   <List.Icon
                     {...props}

@@ -28,7 +28,7 @@ let listTransactions,
   setOpeningBalance,
   editManualTransaction;
 let summarizeCashFlow, matchesRange;
-let listAccounts, saveAccount, transferBetweenAccounts;
+let listAccounts, saveAccount, transferBetweenAccounts, deleteAccount;
 let listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal;
 let seedNativeCategories;
 let parseTransactionsCsv, planCsvImport, importCsvTransactions;
@@ -75,7 +75,7 @@ try {
     editManualTransaction,
   } = require("../src/database/transactions.ts"));
   ({ createBackup, readBackup, restoreBackup, exportTransactionsCsv } = require("../src/database/backup.ts"));
-  ({ listAccounts, saveAccount, transferBetweenAccounts } = require("../src/database/accounts.ts"));
+  ({ listAccounts, saveAccount, transferBetweenAccounts, deleteAccount } = require("../src/database/accounts.ts"));
   ({ parseTransactionsCsv, planCsvImport, importCsvTransactions } = require("../src/database/importCsv.ts"));
   ({ listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal } = require("../src/database/budgetGoals.ts"));
   ({ summarizeCashFlow } = require("../src/utils/cashFlow.ts"));
@@ -402,7 +402,7 @@ test("backup restaura o saldo, lançamentos e cartões e reverte uma restauraç�
   await assert.rejects(restoreBackup(db, invalid));
   assert.equal(balance(), 42.5);
   assert.equal((await listTransactions(db)).length, 1);
-  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 5 })));
+  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 6 })));
 });
 
 test("CSV preserva acentos, valores e aspas e protege descrições tratadas como fórmulas", async (t) => {
@@ -637,4 +637,47 @@ test("filtro por período no banco respeita o dia de Brasília", async (t) => {
     .filter(({ entry }) => matchesRange(entry.date, range))
     .map(({ entry }) => entry.description);
   assert.deepEqual(rows, ["Fim", "Início"]);
+});
+
+test("fixos e cartões lançam na conta escolhida e o saldo de cada conta acompanha", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  await saveAccount(db, "Banco B");
+  sqlite.exec(`
+    INSERT INTO fixed_plans (description, category_name, cents, day, next_date, auto_confirm, account_id)
+    VALUES ('Aluguel', 'Moradia', -90000, 5, '2024-03-05', 1, 2);
+    INSERT INTO credit_cards (name, due_day, account_id) VALUES ('Cartão B', 10, 2);
+  `);
+  await savePurchase(db, {
+    card_id: 1, purchase_date: "2024-03-01", firstDue: "2024-03-10",
+    description: "Mercado", categoryId: null, cents: 5000, installments: 1,
+  });
+  await processDue(db, "2024-03-05");
+  await payCardInvoice(db, 1, "2024-03", 5000, "2024-03-05");
+  const rows = await listTransactions(db);
+  assert.ok(rows.every(({ entry }) => entry.accountId === 2));
+  const balances = Object.fromEntries((await listAccounts(db)).map((a) => [a.id, a.balance]));
+  assert.deepEqual(balances, { 1: 0, 2: -950 });
+  await assert.rejects(deleteAccount(db, 2), /cartões ou valores fixos/);
+});
+
+test("fixos e cartões já existentes passam a usar a conta principal", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.exec(`
+    ALTER TABLE fixed_plans DROP COLUMN account_id;
+    ALTER TABLE credit_cards DROP COLUMN account_id;
+    INSERT INTO fixed_plans (description, category_name, cents, day, next_date) VALUES ('Luz', 'Contas', -20000, 5, '2024-03-05');
+    INSERT INTO credit_cards (name, due_day) VALUES ('Cartão antigo', 10);
+  `);
+  await initializeDatabase(db);
+  assert.equal(sqlite.prepare("SELECT account_id FROM fixed_plans").get().account_id, 1);
+  assert.equal(sqlite.prepare("SELECT account_id FROM credit_cards").get().account_id, 1);
+
+  // Backup da versão 4 (sem conta em fixos e cartões) também vai para a principal.
+  const backup = await createBackup(db);
+  for (const table of ["fixed_plans", "credit_cards"]) {
+    backup.tables[table] = backup.tables[table].map(({ account_id, ...row }) => row);
+  }
+  const restored = await readBackup(db, JSON.stringify({ ...backup, version: 4 }));
+  assert.equal(restored.tables.credit_cards[0].account_id, 1);
+  assert.equal(restored.tables.fixed_plans[0].account_id, 1);
 });

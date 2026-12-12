@@ -24,7 +24,7 @@ const format = "expanse-tracker-backup";
 type Row = Record<string, string | number | null>;
 type Backup = {
   format: typeof format;
-  version: 4;
+  version: 5;
   createdAt: string;
   tables: Record<(typeof tables)[number], Row[]>;
 };
@@ -33,7 +33,7 @@ type Column = { name: string; type: string; pk: number; notnull: number };
 export async function createBackup(database: SQLiteDatabase) {
   const backup: Backup = {
     format,
-    version: 4,
+    version: 5,
     createdAt: new Date().toISOString(),
     tables: {} as Backup["tables"],
   };
@@ -70,7 +70,7 @@ export async function readBackup(
   }
   if (
     backup?.format !== format ||
-    ![1, 2, 3, 4].includes(backup.version) ||
+    ![1, 2, 3, 4, 5].includes(backup.version) ||
     typeof backup.createdAt !== "string" ||
     !Number.isFinite(Date.parse(backup.createdAt))
   ) {
@@ -109,6 +109,22 @@ export async function readBackup(
     backup.tables.card_subscriptions = [];
     backup.version = 4;
   }
+  // Antes da versão 5, fixos e cartões não tinham conta: usam a principal.
+  if (
+    backup.version === 4 &&
+    backup.tables &&
+    typeof backup.tables === "object"
+  ) {
+    for (const table of ["fixed_plans", "credit_cards"]) {
+      if (!Array.isArray(backup.tables[table])) continue;
+      backup.tables[table] = backup.tables[table].map((row: unknown) =>
+        row && typeof row === "object"
+          ? { ...row, account_id: primaryAccountId }
+          : row,
+      );
+    }
+    backup.version = 5;
+  }
   for (const table of tables) {
     const columns = await database.getAllAsync<Column>(
       `PRAGMA table_info(${table})`,
@@ -134,10 +150,14 @@ export async function readBackup(
   const accountIds = new Set(backup.tables.accounts.map((row: Row) => row.id));
   if (
     !accountIds.has(primaryAccountId) ||
-    backup.tables.entries.some((row: Row) => !accountIds.has(row.account_id))
+    [
+      ...backup.tables.entries,
+      ...backup.tables.fixed_plans,
+      ...backup.tables.credit_cards,
+    ].some((row: Row) => !accountIds.has(row.account_id))
   ) {
     throw new BackupValidationError(
-      "Há lançamentos vinculados a contas ausentes no backup.",
+      "Há lançamentos, cartões ou valores fixos vinculados a contas ausentes no backup.",
     );
   }
   return backup;

@@ -151,6 +151,12 @@ export async function initializeDatabase(db: SQLiteDatabase) {
           "ALTER TABLE fixed_plans ADD COLUMN last_posted_date TEXT",
         );
       }
+      // Valores fixos e cartões anteriores à escolha de conta usam a principal.
+      if (!fixedColumns.some(({ name }) => name === "account_id")) {
+        await db.execAsync(
+          "ALTER TABLE fixed_plans ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1",
+        );
+      }
       const installmentColumns = await db.getAllAsync<{ name: string }>(
         "PRAGMA table_info(card_installments)",
       );
@@ -173,6 +179,11 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       if (!cardColumns.some(({ name }) => name === "closing_day")) {
         await db.execAsync(
           "ALTER TABLE credit_cards ADD COLUMN closing_day INTEGER",
+        );
+      }
+      if (!cardColumns.some(({ name }) => name === "account_id")) {
+        await db.execAsync(
+          "ALTER TABLE credit_cards ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1",
         );
       }
       if (cardColumns.some(({ name }) => name === "expiry")) {

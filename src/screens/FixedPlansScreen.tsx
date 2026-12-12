@@ -22,6 +22,8 @@ import {
   usePlanningScreen,
   type CategoryOption,
 } from "../components/PlanningForm";
+import { AccountField } from "../components/AccountField";
+import { accountChoices, primaryAccountId } from "../database/accounts";
 import {
   deleteFixedPlan,
   monthDate,
@@ -53,6 +55,7 @@ type Draft = {
   day: string;
   income: string;
   automatic: boolean;
+  account: number;
   category: number | null;
   preset?: Preset;
 };
@@ -62,6 +65,7 @@ const emptyDraft: Draft = {
   day: "1",
   income: "expense",
   automatic: false,
+  account: primaryAccountId,
   category: null,
 };
 
@@ -72,18 +76,23 @@ export function FixedPlansScreen() {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
+  const [accounts, setAccounts] = useState<
+    Awaited<ReturnType<typeof accountChoices>>
+  >([]);
   const refresh = useCallback(async () => {
     await processDue(db);
-    const [rows, options] = await Promise.all([
+    const [rows, options, choices] = await Promise.all([
       db.getAllAsync<FixedPlan>(
         "SELECT * FROM fixed_plans ORDER BY active DESC, next_date, id",
       ),
       db.getAllAsync<CategoryOption>(
         "SELECT id, name, is_income FROM categories ORDER BY name",
       ),
+      accountChoices(db),
     ]);
     setPlans(rows);
     setCategories(options);
+    setAccounts(choices);
   }, [db]);
   const { busy, submit } = usePlanningScreen(refresh);
 
@@ -170,15 +179,18 @@ export function FixedPlansScreen() {
           day,
           nextDate,
           Number(draft.automatic),
+          draft.account,
         ] as const;
+        // Conta inexistente cai na conta principal.
+        const account = `COALESCE((SELECT id FROM accounts WHERE id = ?), ${primaryAccountId})`;
         if (editing === null) {
           await tx.runAsync(
-            "INSERT INTO fixed_plans (description, category_id, category_name, cents, day, next_date, auto_confirm) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            `INSERT INTO fixed_plans (description, category_id, category_name, cents, day, next_date, auto_confirm, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ${account})`,
             ...args,
           );
         } else {
           await tx.runAsync(
-            "UPDATE fixed_plans SET description = ?, category_id = ?, category_name = ?, cents = ?, day = ?, next_date = ?, auto_confirm = ? WHERE id = ?",
+            `UPDATE fixed_plans SET description = ?, category_id = ?, category_name = ?, cents = ?, day = ?, next_date = ?, auto_confirm = ?, account_id = ${account} WHERE id = ?`,
             ...args,
             editing,
           );
@@ -321,6 +333,19 @@ export function FixedPlansScreen() {
               onValueChange={(automatic) => setDraft({ ...draft, automatic })}
             />
           </View>
+          {accounts.length > 1 && (
+            <AccountField
+              label={
+                draft.income === "income"
+                  ? "Conta que recebe o valor"
+                  : "Conta que paga o valor"
+              }
+              accounts={accounts}
+              value={draft.account}
+              disabled={busy}
+              onChange={(account) => setDraft({ ...draft, account })}
+            />
+          )}
           <FormActions
             busy={busy}
             onCancel={() => setDraft(null)}
@@ -342,6 +367,8 @@ export function FixedPlansScreen() {
                 style={{ color: colors.onSurfaceVariant }}
               >
                 {plan.category_name} · Dia {plan.day}
+                {accounts.length > 1 &&
+                  ` · ${accounts.find(({ id }) => id === plan.account_id)?.name ?? "Conta principal"}`}
               </Text>
               <Text variant="titleMedium">
                 {formatCurrency(plan.cents / 100)}
@@ -371,6 +398,7 @@ export function FixedPlansScreen() {
                 income: plan.cents > 0 ? "income" : "expense",
                 category: plan.category_id,
                 automatic: !!plan.auto_confirm,
+                account: plan.account_id,
               });
             }}
           >

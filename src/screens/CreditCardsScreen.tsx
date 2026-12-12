@@ -8,28 +8,44 @@ import {
   PlanningCard,
   usePlanningScreen,
 } from "../components/PlanningForm";
+import { AccountField } from "../components/AccountField";
+import { accountChoices, primaryAccountId } from "../database/accounts";
 import { deleteCard, processDue, type Card } from "../database/planning";
 import { formatCurrency } from "../utils/transactionDates";
 
-type CardSummary = Card & { outstanding: number };
-type Draft = { id?: number; name: string; due: string; closing: string };
+type CardSummary = Card & { outstanding: number; account_name: string | null };
+type Draft = {
+  id?: number;
+  name: string;
+  due: string;
+  closing: string;
+  account: number;
+};
 
 export function CreditCardsScreen() {
   const db = useSQLiteContext();
   const theme = useTheme();
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [accounts, setAccounts] = useState<
+    Awaited<ReturnType<typeof accountChoices>>
+  >([]);
   const refresh = useCallback(async () => {
     await processDue(db);
-    setCards(
-      await db.getAllAsync<CardSummary>(`
-      SELECT c.*, COALESCE(SUM(i.remaining), 0) AS outstanding
+    const [rows, choices] = await Promise.all([
+      db.getAllAsync<CardSummary>(`
+      SELECT c.*, a.name AS account_name,
+        COALESCE(SUM(i.remaining), 0) AS outstanding
       FROM credit_cards c
+      LEFT JOIN accounts a ON a.id = c.account_id
       LEFT JOIN card_purchases p ON p.card_id = c.id
       LEFT JOIN card_installments i ON i.purchase_id = p.id
       GROUP BY c.id ORDER BY c.name, c.id
     `),
-    );
+      accountChoices(db),
+    ]);
+    setCards(rows);
+    setAccounts(choices);
   }, [db]);
   const { busy, submit } = usePlanningScreen(refresh);
 
@@ -56,19 +72,24 @@ export function CreditCardsScreen() {
       return;
     }
     void submit(async () => {
+      // Conta inexistente (ex.: removida enquanto o formulário estava aberto)
+      // cai na conta principal.
+      const account = `COALESCE((SELECT id FROM accounts WHERE id = ?), ${primaryAccountId})`;
       if (draft.id === undefined) {
         await db.runAsync(
-          "INSERT INTO credit_cards (name, due_day, closing_day) VALUES (?, ?, ?)",
+          `INSERT INTO credit_cards (name, due_day, closing_day, account_id) VALUES (?, ?, ?, ${account})`,
           name,
           due,
           closing,
+          draft.account,
         );
       } else {
         await db.runAsync(
-          "UPDATE credit_cards SET name = ?, due_day = ?, closing_day = ? WHERE id = ?",
+          `UPDATE credit_cards SET name = ?, due_day = ?, closing_day = ?, account_id = ${account} WHERE id = ?`,
           name,
           due,
           closing,
+          draft.account,
           draft.id,
         );
       }
@@ -90,7 +111,14 @@ export function CreditCardsScreen() {
           mode="contained"
           icon="plus"
           disabled={busy}
-          onPress={() => setDraft({ name: "", due: "10", closing: "" })}
+          onPress={() =>
+            setDraft({
+              name: "",
+              due: "10",
+              closing: "",
+              account: primaryAccountId,
+            })
+          }
         >
           Novo cartão
         </Button>
@@ -120,10 +148,20 @@ export function CreditCardsScreen() {
             value={draft.closing}
             onChangeText={(closing) => setDraft({ ...draft, closing })}
           />
+          {accounts.length > 1 && (
+            <AccountField
+              label="Conta usada para pagar a fatura"
+              accounts={accounts}
+              value={draft.account}
+              disabled={busy}
+              onChange={(account) => setDraft({ ...draft, account })}
+            />
+          )}
           {draft.id !== undefined && (
             <Text variant="bodySmall">
               Alterar o vencimento vale para novas compras. As parcelas já
-              cadastradas mantêm as datas originais.
+              cadastradas mantêm as datas originais. A troca de conta vale para
+              os próximos pagamentos.
             </Text>
           )}
           <FormActions
@@ -137,6 +175,11 @@ export function CreditCardsScreen() {
       {cards.map((card) => (
         <PlanningCard key={card.id} title={card.name}>
           <Text>Fatura vence no dia {card.due_day}</Text>
+          {accounts.length > 1 && (
+            <Text>
+              Paga pela conta · {card.account_name ?? "Conta principal"}
+            </Text>
+          )}
           <Text>Total a pagar · {formatCurrency(card.outstanding / 100)}</Text>
           <Button
             disabled={busy || !!draft}
@@ -146,6 +189,7 @@ export function CreditCardsScreen() {
                 name: card.name,
                 due: String(card.due_day),
                 closing: card.closing_day?.toString() ?? "",
+                account: card.account_id,
               })
             }
           >

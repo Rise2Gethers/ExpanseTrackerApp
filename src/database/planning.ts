@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { transactionDay } from "../utils/transactionDates";
+import { primaryAccountId } from "./accounts";
 
 export type FixedPlan = {
   id: number;
@@ -11,6 +12,7 @@ export type FixedPlan = {
   next_date: string;
   active: number;
   auto_confirm: number;
+  account_id: number;
 };
 
 export type Card = {
@@ -18,6 +20,7 @@ export type Card = {
   name: string;
   due_day: number;
   closing_day: number | null;
+  account_id: number;
 };
 export type Purchase = {
   id: number;
@@ -58,11 +61,12 @@ export const planningTableSql = `
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     description TEXT NOT NULL, category_id INTEGER, category_name TEXT NOT NULL,
     cents INTEGER NOT NULL, day INTEGER NOT NULL, next_date TEXT NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1, last_posted_date TEXT, auto_confirm INTEGER NOT NULL DEFAULT 0
+    active INTEGER NOT NULL DEFAULT 1, last_posted_date TEXT, auto_confirm INTEGER NOT NULL DEFAULT 0,
+    account_id INTEGER NOT NULL DEFAULT 1
   );
   CREATE TABLE IF NOT EXISTS credit_cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-    due_day INTEGER NOT NULL, closing_day INTEGER
+    due_day INTEGER NOT NULL, closing_day INTEGER, account_id INTEGER NOT NULL DEFAULT 1
   );
   CREATE TABLE IF NOT EXISTS card_purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT, card_id INTEGER NOT NULL,
@@ -156,13 +160,28 @@ async function book(
   description: string,
   origin: { kind: "fixed" | "installment"; id: number },
 ) {
+  // A conta vem do valor fixo ou do cartão de origem. Se ela não existir mais
+  // (ou o registro for anterior à escolha de conta), usa a conta principal.
+  const source =
+    origin.kind === "fixed"
+      ? `SELECT p.account_id FROM fixed_occurrences o
+         JOIN fixed_plans p ON p.id = o.plan_id WHERE o.id = ?`
+      : `SELECT c.account_id FROM card_installments i
+         JOIN card_purchases pu ON pu.id = i.purchase_id
+         JOIN credit_cards c ON c.id = pu.card_id WHERE i.id = ?`;
+  const account = await db.getFirstAsync<{ id: number }>(
+    `SELECT COALESCE((SELECT id FROM accounts WHERE id = (${source})), ?) AS id`,
+    origin.id,
+    primaryAccountId,
+  );
   const entry = await db.runAsync(
-    `INSERT INTO entries (description, category_id, date, value)
-     VALUES (?, (SELECT id FROM categories WHERE id = ?), ?, ?)`,
+    `INSERT INTO entries (description, category_id, date, value, account_id)
+     VALUES (?, (SELECT id FROM categories WHERE id = ?), ?, ?, ?)`,
     description,
     categoryId,
     `${day}T15:00:00.000Z`,
     cents / 100,
+    account?.id ?? primaryAccountId,
   );
   await db.runAsync(
     "INSERT INTO entry_origins (entry_id, kind, source_id) VALUES (?, ?, ?)",
@@ -332,7 +351,7 @@ async function insertPurchase(
 // compra à vista na fatura calculada pelo fechamento.
 async function chargeSubscriptions(tx: SQLiteDatabase, today: string) {
   const subscriptions = await tx.getAllAsync<Subscription & Card>(
-    `SELECT s.*, c.name, c.due_day, c.closing_day
+    `SELECT s.*, c.name, c.due_day, c.closing_day, c.account_id
      FROM card_subscriptions s JOIN credit_cards c ON c.id = s.card_id
      WHERE s.active = 1 AND s.next_date <= ?`,
     today,
@@ -343,6 +362,7 @@ async function chargeSubscriptions(tx: SQLiteDatabase, today: string) {
       name: subscription.name,
       due_day: subscription.due_day,
       closing_day: subscription.closing_day,
+      account_id: subscription.account_id,
     };
     let date = subscription.next_date;
     while (date <= today) {
