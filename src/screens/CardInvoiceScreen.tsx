@@ -23,12 +23,17 @@ import {
   usePlanningScreen,
 } from "../components/PlanningForm";
 import {
+  cancelSubscription,
   getCardInvoice,
+  listSubscriptions,
+  type Subscription,
+  updateSubscriptionAmount,
   invoiceClosingDate,
   type Card,
   type Purchase,
   monthDate,
   payCardInvoice,
+  processDue,
 } from "../database/planning";
 import {
   displayDay,
@@ -56,11 +61,16 @@ export function CardInvoiceScreen({
   const [loaded, setLoaded] = useState<{
     month: string;
     purchases: Purchase[];
+    subscriptions: Subscription[];
     invoice: Awaited<ReturnType<typeof getCardInvoice>>;
   }>();
   const [draft, setDraft] = useState<{ amount: string; date: string } | null>(
     null,
   );
+  const [priceDraft, setPriceDraft] = useState<{
+    id: number;
+    amount: string;
+  } | null>(null);
   const invoice =
     loaded && loaded.month === month && loaded.invoice.card.id === cardId
       ? loaded.invoice
@@ -68,6 +78,7 @@ export function CardInvoiceScreen({
   const loadId = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++loadId.current;
+    await processDue(db);
     const options = await db.getAllAsync<Card>(
       "SELECT * FROM credit_cards ORDER BY id",
     );
@@ -81,12 +92,18 @@ export function CardInvoiceScreen({
             "SELECT * FROM card_purchases WHERE card_id = ? ORDER BY purchase_date DESC, id DESC",
             selected.id,
           ),
+          listSubscriptions(db, selected.id),
         ])
       : null;
     if (id === loadId.current) {
       setLoaded(
         result
-          ? { month, invoice: result[0], purchases: result[1] }
+          ? {
+              month,
+              invoice: result[0],
+              purchases: result[1],
+              subscriptions: result[2],
+            }
           : undefined,
       );
     }
@@ -113,6 +130,35 @@ export function CardInvoiceScreen({
       await payCardInvoice(db, cardId, month, cents, draft.date);
       setDraft(null);
     });
+  }
+
+  function savePrice() {
+    if (!priceDraft) return;
+    const cents = parseCents(priceDraft.amount);
+    if (!cents) {
+      Alert.alert("Confira o valor", "Informe um valor mensal positivo.");
+      return;
+    }
+    void submit(async () => {
+      await updateSubscriptionAmount(db, priceDraft.id, cents);
+      setPriceDraft(null);
+    });
+  }
+
+  function confirmCancel(subscription: Subscription) {
+    Alert.alert(
+      "Cancelar assinatura?",
+      `"${subscription.description}" não será mais lançada nas próximas faturas. As cobranças já lançadas continuam.`,
+      [
+        { text: "Voltar", style: "cancel" },
+        {
+          text: "Cancelar assinatura",
+          style: "destructive",
+          onPress: () =>
+            void submit(() => cancelSubscription(db, subscription.id)),
+        },
+      ],
+    );
   }
 
   const due = invoice
@@ -333,6 +379,81 @@ export function CardInvoiceScreen({
                 </Surface>
               )}
               <Text variant="titleLarge" style={styles.section}>
+                Assinaturas
+              </Text>
+              {!loaded?.subscriptions.length ? (
+                <Text>
+                  Nenhuma assinatura ativa. Use “Nova compra” → “Assinatura
+                  mensal” para cobranças que se repetem todo mês.
+                </Text>
+              ) : (
+                <Surface style={styles.list}>
+                  {loaded.subscriptions.map((subscription, index) => (
+                    <View key={subscription.id}>
+                      {index > 0 && <Divider />}
+                      <List.Item
+                        title={subscription.description}
+                        description={`Todo dia ${subscription.day} · próxima em ${displayDay(subscription.next_date)}`}
+                        left={(props) => (
+                          <List.Icon {...props} icon="autorenew" />
+                        )}
+                        right={() => (
+                          <Text variant="labelLarge" style={styles.listValue}>
+                            {formatCurrency(subscription.cents / 100)}
+                          </Text>
+                        )}
+                      />
+                      {priceDraft?.id === subscription.id ? (
+                        <View style={styles.inlineForm}>
+                          <MoneyField
+                            label="Novo valor mensal (R$)"
+                            value={priceDraft.amount}
+                            onChangeText={(amount) =>
+                              setPriceDraft({ ...priceDraft, amount })
+                            }
+                          />
+                          <Text variant="bodySmall">
+                            Vale a partir da próxima cobrança.
+                          </Text>
+                          <FormActions
+                            busy={busy}
+                            onCancel={() => setPriceDraft(null)}
+                            onSave={savePrice}
+                          />
+                        </View>
+                      ) : (
+                        <View style={styles.rowActions}>
+                          <Button
+                            compact
+                            icon="pencil-outline"
+                            disabled={busy || !!priceDraft}
+                            onPress={() =>
+                              setPriceDraft({
+                                id: subscription.id,
+                                amount: (subscription.cents / 100)
+                                  .toFixed(2)
+                                  .replace(".", ","),
+                              })
+                            }
+                          >
+                            Alterar valor
+                          </Button>
+                          <Button
+                            compact
+                            icon="close"
+                            textColor={theme.colors.error}
+                            disabled={busy || !!priceDraft}
+                            onPress={() => confirmCancel(subscription)}
+                          >
+                            Cancelar
+                          </Button>
+                        </View>
+                      )}
+                    </View>
+                  ))}
+                </Surface>
+              )}
+              <Text variant="titleLarge" style={styles.section}>
                 Histórico de compras
               </Text>
               {!loaded?.purchases.length ? (
@@ -344,9 +465,16 @@ export function CardInvoiceScreen({
                       {index > 0 && <Divider />}
                       <List.Item
                         title={purchase.description}
-                        description={`${displayDay(purchase.purchase_date)} · ${purchase.installments}x`}
+                        description={`${displayDay(purchase.purchase_date)} · ${purchase.subscription_id ? "Assinatura" : `${purchase.installments}x`}`}
                         left={(props) => (
-                          <List.Icon {...props} icon="shopping-outline" />
+                          <List.Icon
+                            {...props}
+                            icon={
+                              purchase.subscription_id
+                                ? "autorenew"
+                                : "shopping-outline"
+                            }
+                          />
                         )}
                         right={() => (
                           <Text variant="labelLarge" style={styles.listValue}>
@@ -382,6 +510,13 @@ const styles = StyleSheet.create({
   fact: { flex: 1, gap: 4 },
   list: { borderRadius: 16, overflow: "hidden" },
   listValue: { alignSelf: "center", marginRight: 12 },
+  inlineForm: { gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
+  rowActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    paddingHorizontal: 8,
+    paddingBottom: 6,
+  },
   month: {
     flexDirection: "row",
     alignItems: "center",

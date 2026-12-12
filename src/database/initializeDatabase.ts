@@ -67,6 +67,36 @@ const NATIVE_CATEGORIES = [
   },
 ];
 
+// Insere as categorias nativas ausentes. Também é usada depois de apagar todos
+// os dados, para que o app não fique sem nenhuma categoria.
+export async function seedNativeCategories(db: SQLiteDatabase) {
+  for (const category of NATIVE_CATEGORIES) {
+    const isIncome = Number(category.isIncome);
+    await db.runAsync(
+      `INSERT INTO categories (name, color, is_income, icon, created_at)
+       SELECT ?, ?, ?, ?, ?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM categories WHERE name = ? AND is_income = ?
+       )`,
+      category.name,
+      category.color,
+      isIncome,
+      category.icon,
+      category.createdAt,
+      category.name,
+      isIncome,
+    );
+    await db.runAsync(
+      `UPDATE categories SET icon = ?
+       WHERE name = ? AND is_income = ? AND created_at = ''
+         AND icon = 'dots-horizontal'`,
+      category.icon,
+      category.name,
+      isIncome,
+    );
+  }
+}
+
 export async function initializeDatabase(db: SQLiteDatabase) {
   try {
     await db.withExclusiveTransactionAsync(async (db) => {
@@ -97,9 +127,13 @@ export async function initializeDatabase(db: SQLiteDatabase) {
     `);
 
       await db.execAsync(accountTablesSql);
-      const entryColumns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(entries)");
+      const entryColumns = await db.getAllAsync<{ name: string }>(
+        "PRAGMA table_info(entries)",
+      );
       if (!entryColumns.some(({ name }) => name === "account_id")) {
-        await db.execAsync("ALTER TABLE entries ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1");
+        await db.execAsync(
+          "ALTER TABLE entries ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1",
+        );
       }
       await db.execAsync(transferTableSql);
       await db.execAsync(planningTableSql);
@@ -123,6 +157,14 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       if (!installmentColumns.some(({ name }) => name === "posted_at_due")) {
         await db.execAsync(
           "ALTER TABLE card_installments ADD COLUMN posted_at_due INTEGER NOT NULL DEFAULT 0",
+        );
+      }
+      const purchaseColumns = await db.getAllAsync<{ name: string }>(
+        "PRAGMA table_info(card_purchases)",
+      );
+      if (!purchaseColumns.some(({ name }) => name === "subscription_id")) {
+        await db.execAsync(
+          "ALTER TABLE card_purchases ADD COLUMN subscription_id INTEGER",
         );
       }
       const cardColumns = await db.getAllAsync<{ name: string }>(
@@ -163,31 +205,7 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       );
       // Recupera as categorias padrão uma vez, inclusive em bancos já inicializados.
       if ((version?.user_version ?? 0) < 2) {
-        for (const category of NATIVE_CATEGORIES) {
-          const isIncome = Number(category.isIncome);
-          await db.runAsync(
-            `INSERT INTO categories (name, color, is_income, icon, created_at)
-             SELECT ?, ?, ?, ?, ?
-             WHERE NOT EXISTS (
-               SELECT 1 FROM categories WHERE name = ? AND is_income = ?
-             )`,
-            category.name,
-            category.color,
-            isIncome,
-            category.icon,
-            category.createdAt,
-            category.name,
-            isIncome,
-          );
-          await db.runAsync(
-            `UPDATE categories SET icon = ?
-             WHERE name = ? AND is_income = ? AND created_at = ''
-               AND icon = 'dots-horizontal'`,
-            category.icon,
-            category.name,
-            isIncome,
-          );
-        }
+        await seedNativeCategories(db);
         await db.execAsync("PRAGMA user_version = 2");
       }
 

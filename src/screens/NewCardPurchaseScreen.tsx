@@ -18,6 +18,7 @@ import { CalendarDateField } from "../components/CalendarDateField";
 import {
   monthDate,
   savePurchase,
+  saveSubscription,
   suggestFirstDue,
   type Card,
 } from "../database/planning";
@@ -39,6 +40,7 @@ export function NewCardPurchaseScreen({
     transactionDay(new Date()),
   );
   const [monthOffset, setMonthOffset] = useState(0);
+  const [recurring, setRecurring] = useState(false);
   const refresh = useCallback(async () => {
     const [items, options] = await Promise.all([
       db.getAllAsync<Card>("SELECT * FROM credit_cards ORDER BY id"),
@@ -69,6 +71,26 @@ export function NewCardPurchaseScreen({
   function save() {
     if (!card) return;
     const cents = parseCents(amount);
+    if (recurring) {
+      if (!description.trim() || !cents) {
+        Alert.alert(
+          "Confira a assinatura",
+          "Preencha a descrição e o valor mensal.",
+        );
+        return;
+      }
+      void submit(async () => {
+        await saveSubscription(db, {
+          cardId: card.id,
+          description: description.trim(),
+          categoryId,
+          cents,
+          firstDate: purchaseDate,
+        });
+        navigation.goBack();
+      });
+      return;
+    }
     const installments = Number(count);
     if (
       !description.trim() ||
@@ -129,7 +151,30 @@ export function NewCardPurchaseScreen({
         )}
       </PlanningCard>
       {card && (
-        <PlanningCard title="Dados da compra">
+        <PlanningCard
+          title={recurring ? "Dados da assinatura" : "Dados da compra"}
+        >
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Chip
+              icon="shopping-outline"
+              selected={!recurring}
+              disabled={busy}
+              onPress={() => setRecurring(false)}
+            >
+              Compra
+            </Chip>
+            <Chip
+              icon="autorenew"
+              selected={recurring}
+              disabled={busy}
+              onPress={() => {
+                setRecurring(true);
+                setMonthOffset(0);
+              }}
+            >
+              Assinatura mensal
+            </Chip>
+          </View>
           <TextInput
             mode="outlined"
             label="Descrição"
@@ -137,20 +182,22 @@ export function NewCardPurchaseScreen({
             onChangeText={setDescription}
           />
           <MoneyField
-            label="Valor total (R$)"
+            label={recurring ? "Valor mensal (R$)" : "Valor total (R$)"}
             value={amount}
             onChangeText={setAmount}
           />
-          <TextInput
-            mode="outlined"
-            label="Quantidade de parcelas"
-            value={count}
-            keyboardType="number-pad"
-            maxLength={3}
-            onChangeText={setCount}
-          />
+          {!recurring && (
+            <TextInput
+              mode="outlined"
+              label="Quantidade de parcelas"
+              value={count}
+              keyboardType="number-pad"
+              maxLength={3}
+              onChangeText={setCount}
+            />
+          )}
           <CalendarDateField
-            label="Data da compra"
+            label={recurring ? "Data da primeira cobrança" : "Data da compra"}
             value={purchaseDate}
             disabled={busy}
             onChange={(date) => {
@@ -158,30 +205,40 @@ export function NewCardPurchaseScreen({
               setMonthOffset(0);
             }}
           />
-          <Text variant="labelLarge">
-            {monthOffset
-              ? "Primeira fatura ajustada"
-              : "Primeira fatura automática"}{" "}
-            · {displayDay(firstDue)}
-          </Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-            <Button
-              compact
-              icon="chevron-left"
-              disabled={busy || !canGoEarlier}
-              onPress={() => setMonthOffset((value) => value - 1)}
-            >
-              Mês anterior
-            </Button>
-            <Button
-              compact
-              icon="chevron-right"
-              disabled={busy}
-              onPress={() => setMonthOffset((value) => value + 1)}
-            >
-              Próximo mês
-            </Button>
-          </View>
+          {recurring ? (
+            <Text variant="bodyMedium">
+              A cobrança será lançada automaticamente todo dia{" "}
+              {Number(purchaseDate.slice(8, 10))} na fatura deste cartão, até
+              você cancelar a assinatura na tela do cartão.
+            </Text>
+          ) : (
+            <>
+              <Text variant="labelLarge">
+                {monthOffset
+                  ? "Primeira fatura ajustada"
+                  : "Primeira fatura automática"}{" "}
+                · {displayDay(firstDue)}
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                <Button
+                  compact
+                  icon="chevron-left"
+                  disabled={busy || !canGoEarlier}
+                  onPress={() => setMonthOffset((value) => value - 1)}
+                >
+                  Mês anterior
+                </Button>
+                <Button
+                  compact
+                  icon="chevron-right"
+                  disabled={busy}
+                  onPress={() => setMonthOffset((value) => value + 1)}
+                >
+                  Próximo mês
+                </Button>
+              </View>
+            </>
+          )}
           <CategoryChoices
             categories={categories}
             selected={categoryId}

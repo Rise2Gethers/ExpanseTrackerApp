@@ -1,7 +1,7 @@
 import { KeyboardFormScroll } from "../components/KeyboardForm";
 import { useCallback, useState } from "react";
 import { Alert, View } from "react-native";
-import { Button, Text } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParams } from "../../App";
@@ -14,6 +14,7 @@ import {
 } from "../components/PlanningForm";
 import {
   advancePurchase,
+  deletePurchase,
   processDue,
   type Card,
   type Installment,
@@ -30,8 +31,10 @@ type Settlement = {
 
 export function CardPurchasesScreen({
   route,
+  navigation,
 }: NativeStackScreenProps<RootStackParams, "CardPurchases">) {
   const db = useSQLiteContext();
+  const theme = useTheme();
   const { id: cardId, purchaseId } = route.params;
   const [card, setCard] = useState<Card | null>(null);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
@@ -106,6 +109,26 @@ export function CardPurchasesScreen({
     );
   }
 
+  function confirmDelete(purchase: Purchase) {
+    Alert.alert(
+      "Excluir compra?",
+      `"${purchase.description}" e todas as parcelas serão removidas das faturas.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Excluir",
+          style: "destructive",
+          onPress: () => {
+            void submit(async () => {
+              await deletePurchase(db, purchase.id);
+              navigation.goBack();
+            });
+          },
+        },
+      ],
+    );
+  }
+
   return (
     <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
@@ -168,6 +191,16 @@ export function CardPurchasesScreen({
                 onPress={() => openSettlement(purchase.id, remaining)}
               >
                 Antecipar ou quitar compra
+              </Button>
+            )}
+            {remaining === purchase.cents && !settlement && (
+              <Button
+                icon="delete-outline"
+                textColor={theme.colors.error}
+                disabled={busy}
+                onPress={() => confirmDelete(purchase)}
+              >
+                Excluir compra
               </Button>
             )}
             {settlement?.purchaseId === purchase.id && (

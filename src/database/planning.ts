@@ -26,6 +26,17 @@ export type Purchase = {
   cents: number;
   installments: number;
   purchase_date: string;
+  subscription_id: number | null;
+};
+export type Subscription = {
+  id: number;
+  card_id: number;
+  description: string;
+  category_id: number | null;
+  cents: number;
+  day: number;
+  next_date: string;
+  active: number;
 };
 export type Installment = {
   id: number;
@@ -56,7 +67,13 @@ export const planningTableSql = `
   CREATE TABLE IF NOT EXISTS card_purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT, card_id INTEGER NOT NULL,
     description TEXT NOT NULL, category_id INTEGER, purchase_date TEXT NOT NULL,
-    cents INTEGER NOT NULL, installments INTEGER NOT NULL
+    cents INTEGER NOT NULL, installments INTEGER NOT NULL, subscription_id INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS card_subscriptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, card_id INTEGER NOT NULL,
+    description TEXT NOT NULL, category_id INTEGER,
+    cents INTEGER NOT NULL CHECK(cents > 0), day INTEGER NOT NULL,
+    next_date TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1
   );
   CREATE TABLE IF NOT EXISTS card_installments (
     id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id INTEGER NOT NULL,
@@ -82,6 +99,7 @@ export const resetPlanningSql = `
   DELETE FROM fixed_occurrences;
   DELETE FROM card_installments;
   DELETE FROM card_purchases;
+  DELETE FROM card_subscriptions;
   DELETE FROM credit_cards;
   DELETE FROM fixed_plans;
 `;
@@ -186,11 +204,16 @@ export function processDue(
 
 async function postDue(db: SQLiteDatabase, today: string) {
   const pending = await db.getFirstAsync(
-    "SELECT 1 FROM fixed_plans WHERE active = 1 AND next_date <= ? LIMIT 1",
+    `SELECT 1 FROM fixed_plans WHERE active = 1 AND next_date <= ?
+     UNION ALL
+     SELECT 1 FROM card_subscriptions WHERE active = 1 AND next_date <= ?
+     LIMIT 1`,
+    today,
     today,
   );
   if (!pending) return;
   await db.withExclusiveTransactionAsync(async (tx) => {
+    await chargeSubscriptions(tx, today);
     const fixed = await tx.getAllAsync<FixedPlan>(
       "SELECT * FROM fixed_plans WHERE active = 1 AND next_date <= ?",
       today,
@@ -235,7 +258,7 @@ async function postDue(db: SQLiteDatabase, today: string) {
 
 export async function savePurchase(
   db: SQLiteDatabase,
-  purchase: Omit<Purchase, "id"> & {
+  purchase: Omit<Purchase, "id" | "subscription_id"> & {
     categoryId: number | null;
     firstDue?: string;
   },
@@ -256,31 +279,232 @@ export async function savePurchase(
     ) {
       throw Error("Confira o valor, as parcelas e a data da primeira fatura.");
     }
-    const result = await tx.runAsync(
-      "INSERT INTO card_purchases (card_id, description, category_id, purchase_date, cents, installments) VALUES (?, ?, ?, ?, ?, ?)",
-      card.id,
-      purchase.description,
-      purchase.categoryId,
-      purchase.purchase_date,
-      purchase.cents,
-      purchase.installments,
+    await insertPurchase(
+      tx,
+      card,
+      { ...purchase, subscriptionId: null },
+      firstDue,
     );
-    const base = Math.floor(purchase.cents / purchase.installments);
-    const remainder = purchase.cents % purchase.installments;
-    for (let index = 0; index < purchase.installments; index++) {
-      const due =
-        index === 0 ? firstDue : monthDate(firstDue, card.due_day, index);
-      const cents = base + Number(index < remainder);
-      await tx.runAsync(
-        "INSERT INTO card_installments (purchase_id, number, due, cents, remaining) VALUES (?, ?, ?, ?, ?)",
-        result.lastInsertRowId,
-        index + 1,
-        due,
-        cents,
-        cents,
+  });
+}
+
+async function insertPurchase(
+  tx: SQLiteDatabase,
+  card: Card,
+  purchase: {
+    description: string;
+    categoryId: number | null;
+    purchase_date: string;
+    cents: number;
+    installments: number;
+    subscriptionId: number | null;
+  },
+  firstDue: string,
+) {
+  const result = await tx.runAsync(
+    "INSERT INTO card_purchases (card_id, description, category_id, purchase_date, cents, installments, subscription_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    card.id,
+    purchase.description,
+    purchase.categoryId,
+    purchase.purchase_date,
+    purchase.cents,
+    purchase.installments,
+    purchase.subscriptionId,
+  );
+  const base = Math.floor(purchase.cents / purchase.installments);
+  const remainder = purchase.cents % purchase.installments;
+  for (let index = 0; index < purchase.installments; index++) {
+    const due =
+      index === 0 ? firstDue : monthDate(firstDue, card.due_day, index);
+    const cents = base + Number(index < remainder);
+    await tx.runAsync(
+      "INSERT INTO card_installments (purchase_id, number, due, cents, remaining) VALUES (?, ?, ?, ?, ?)",
+      result.lastInsertRowId,
+      index + 1,
+      due,
+      cents,
+      cents,
+    );
+  }
+}
+
+// Lança no cartão cada cobrança de assinatura cuja data já chegou, como uma
+// compra à vista na fatura calculada pelo fechamento.
+async function chargeSubscriptions(tx: SQLiteDatabase, today: string) {
+  const subscriptions = await tx.getAllAsync<Subscription & Card>(
+    `SELECT s.*, c.name, c.due_day, c.closing_day
+     FROM card_subscriptions s JOIN credit_cards c ON c.id = s.card_id
+     WHERE s.active = 1 AND s.next_date <= ?`,
+    today,
+  );
+  for (const subscription of subscriptions) {
+    const card: Card = {
+      id: subscription.card_id,
+      name: subscription.name,
+      due_day: subscription.due_day,
+      closing_day: subscription.closing_day,
+    };
+    let date = subscription.next_date;
+    while (date <= today) {
+      await insertPurchase(
+        tx,
+        card,
+        {
+          description: subscription.description,
+          categoryId: subscription.category_id,
+          purchase_date: date,
+          cents: subscription.cents,
+          installments: 1,
+          subscriptionId: subscription.id,
+        },
+        suggestFirstDue(date, card),
+      );
+      date = monthDate(date, subscription.day, 1);
+    }
+    await tx.runAsync(
+      "UPDATE card_subscriptions SET next_date = ? WHERE id = ?",
+      date,
+      subscription.id,
+    );
+  }
+}
+
+export function listSubscriptions(db: SQLiteDatabase, cardId: number) {
+  return db.getAllAsync<Subscription>(
+    "SELECT * FROM card_subscriptions WHERE card_id = ? AND active = 1 ORDER BY day, id",
+    cardId,
+  );
+}
+
+export async function saveSubscription(
+  db: SQLiteDatabase,
+  subscription: {
+    cardId: number;
+    description: string;
+    categoryId: number | null;
+    cents: number;
+    firstDate: string;
+  },
+  today = transactionDay(new Date()),
+) {
+  const description = subscription.description.trim();
+  if (
+    !description ||
+    !Number.isSafeInteger(subscription.cents) ||
+    subscription.cents <= 0 ||
+    parseDay(displayIso(subscription.firstDate)) !== subscription.firstDate
+  ) {
+    throw Error("Confira a descrição, o valor e a data da primeira cobrança.");
+  }
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    if (
+      !(await tx.getFirstAsync(
+        "SELECT id FROM credit_cards WHERE id = ?",
+        subscription.cardId,
+      ))
+    ) {
+      throw Error("Cartão não encontrado.");
+    }
+    await tx.runAsync(
+      "INSERT INTO card_subscriptions (card_id, description, category_id, cents, day, next_date) VALUES (?, ?, ?, ?, ?, ?)",
+      subscription.cardId,
+      description,
+      subscription.categoryId,
+      subscription.cents,
+      Number(subscription.firstDate.slice(8, 10)),
+      subscription.firstDate,
+    );
+  });
+  await processDue(db, today);
+}
+
+// O novo valor vale para as próximas cobranças; as já lançadas não mudam.
+export async function updateSubscriptionAmount(
+  db: SQLiteDatabase,
+  id: number,
+  cents: number,
+) {
+  if (!Number.isSafeInteger(cents) || cents <= 0)
+    throw Error("Informe um valor válido.");
+  const result = await db.runAsync(
+    "UPDATE card_subscriptions SET cents = ? WHERE id = ? AND active = 1",
+    cents,
+    id,
+  );
+  if (!result.changes) throw Error("Assinatura não encontrada.");
+}
+
+// Cancela as próximas cobranças; as já lançadas continuam na fatura.
+export async function cancelSubscription(db: SQLiteDatabase, id: number) {
+  await db.runAsync(
+    "UPDATE card_subscriptions SET active = 0 WHERE id = ?",
+    id,
+  );
+}
+
+// Só exclui compras sem pagamento registrado, para não deixar lançamentos do
+// Histórico apontando para parcelas que não existem mais.
+export async function deletePurchase(db: SQLiteDatabase, purchaseId: number) {
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const paid = await tx.getFirstAsync(
+      `SELECT 1 FROM entry_origins o
+       JOIN card_installments i ON i.id = o.source_id
+       WHERE o.kind = 'installment' AND i.purchase_id = ? LIMIT 1`,
+      purchaseId,
+    );
+    if (paid) {
+      throw Error(
+        "Esta compra tem pagamentos registrados. Desfaça-os no Histórico antes de excluir.",
       );
     }
+    await tx.runAsync(
+      "DELETE FROM card_installments WHERE purchase_id = ?",
+      purchaseId,
+    );
+    const removed = await tx.runAsync(
+      "DELETE FROM card_purchases WHERE id = ?",
+      purchaseId,
+    );
+    if (!removed.changes) throw Error("Compra não encontrada.");
   });
+}
+
+export async function deleteCard(db: SQLiteDatabase, cardId: number) {
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const used = await tx.getFirstAsync(
+      `SELECT 1 FROM card_purchases WHERE card_id = ?
+       UNION ALL SELECT 1 FROM card_subscriptions WHERE card_id = ? AND active = 1
+       LIMIT 1`,
+      cardId,
+      cardId,
+    );
+    if (used) {
+      throw Error(
+        "Este cartão tem compras ou assinaturas. Exclua-as ou cancele-as antes.",
+      );
+    }
+    await tx.runAsync(
+      "DELETE FROM card_subscriptions WHERE card_id = ?",
+      cardId,
+    );
+    await tx.runAsync("DELETE FROM credit_cards WHERE id = ?", cardId);
+  });
+}
+
+// Remove o valor fixo e as ocorrências ainda não confirmadas. As já
+// confirmadas ficam, pois o Histórico usa essa ligação para desfazer.
+export async function deleteFixedPlan(db: SQLiteDatabase, planId: number) {
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    await tx.runAsync(
+      "DELETE FROM fixed_occurrences WHERE plan_id = ? AND confirmed = 0",
+      planId,
+    );
+    await tx.runAsync("DELETE FROM fixed_plans WHERE id = ?", planId);
+  });
+}
+
+function displayIso(day: string) {
+  return day.split("-").reverse().join("/");
 }
 
 export async function advancePurchase(
@@ -380,7 +604,8 @@ export async function listCommitments(db: SQLiteDatabase, end: string) {
     Commitment & Pick<Card, "closing_day" | "due_day">
   >(
     `SELECT 'fixed' AS kind, id, due, description, cents, NULL AS closing_day, NULL AS due_day
-       FROM fixed_occurrences WHERE confirmed = 0 AND due <= ?
+       FROM fixed_occurrences o WHERE confirmed = 0 AND due <= ?
+         AND EXISTS (SELECT 1 FROM fixed_plans p WHERE p.id = o.plan_id)
      UNION ALL
      SELECT 'installment', i.id, i.due, p.description || ' · ' || c.name || ' · ' || i.number || '/' || p.installments,
        -i.remaining, c.closing_day, c.due_day
@@ -404,14 +629,18 @@ export async function listPendingCommitments(
   db: SQLiteDatabase,
   today = transactionDay(new Date()),
 ) {
+  // Valores fixos aparecem só até o fim do mês atual (os atrasados continuam);
+  // parcelas aparecem quando a fatura fecha, mesmo que vençam no mês seguinte.
+  const monthEnd = monthDate(today, 31);
   const [rows, upcoming] = await Promise.all([
     listCommitments(db, monthDate(today, 31, 1)),
-    upcomingFixedPlans(db),
+    upcomingFixedPlans(db, monthEnd),
   ]);
   return [
-    ...rows.filter(
-      (item) =>
-        item.kind === "fixed" || (item.closingDate ?? item.due) <= today,
+    ...rows.filter((item) =>
+      item.kind === "fixed"
+        ? item.due <= monthEnd
+        : (item.closingDate ?? item.due) <= today,
     ),
     ...upcoming,
   ].sort(

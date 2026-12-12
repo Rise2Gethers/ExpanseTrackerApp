@@ -18,7 +18,11 @@ let getCardInvoice,
   payCardInvoice,
   invoiceClosingDate,
   suggestFirstDue,
-  listPendingCommitments;
+  listPendingCommitments,
+  saveSubscription,
+  cancelSubscription,
+  deletePurchase,
+  deleteFixedPlan;
 let listTransactions,
   removeTransaction,
   setOpeningBalance,
@@ -26,6 +30,7 @@ let listTransactions,
 let summarizeCashFlow;
 let listAccounts, saveAccount, transferBetweenAccounts;
 let listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal;
+let seedNativeCategories;
 let parseTransactionsCsv, planCsvImport, importCsvTransactions;
 let createBackup, readBackup, restoreBackup, exportTransactionsCsv;
 
@@ -45,13 +50,17 @@ try {
     );
     module._compile(outputText, filename);
   };
-  ({ initializeDatabase } = require("../src/database/initializeDatabase.ts"));
+  ({ initializeDatabase, seedNativeCategories } = require("../src/database/initializeDatabase.ts"));
   ({
     getCardInvoice,
     payCardInvoice,
     invoiceClosingDate,
     suggestFirstDue,
     listPendingCommitments,
+    saveSubscription,
+    cancelSubscription,
+    deletePurchase,
+    deleteFixedPlan,
   } = require("../src/database/planning.ts"));
   ({
     getForecast,
@@ -375,7 +384,7 @@ test("backup restaura o saldo, lançamentos e cartões e reverte uma restauraç�
   await assert.rejects(restoreBackup(db, invalid));
   assert.equal(balance(), 42.5);
   assert.equal((await listTransactions(db)).length, 1);
-  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 4 })));
+  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 5 })));
 });
 
 test("CSV preserva acentos, valores e aspas e protege descrições tratadas como fórmulas", async (t) => {
@@ -508,4 +517,69 @@ test("meta preserva saldo e progresso no backup; backups antigos seguem utilizá
   await restoreBackup(db, await readBackup(db, JSON.stringify(legacy)));
   assert.equal((await listSavingsGoals(db)).length, 0);
   assert.equal(balance(), 100);
+});
+
+test("assinatura lança uma cobrança por mês na fatura e para ao cancelar", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.exec("INSERT INTO credit_cards (name, due_day, closing_day) VALUES ('Cartão', 10, 3)");
+  await saveSubscription(db, {
+    cardId: 1, description: "Streaming", categoryId: null, cents: 3990, firstDate: "2024-01-15",
+  }, "2024-01-20");
+  await processDue(db, "2024-03-20");
+  await processDue(db, "2024-03-20");
+  const charges = sqlite.prepare(
+    "SELECT purchase_date, installments FROM card_purchases WHERE subscription_id = 1 ORDER BY purchase_date",
+  ).all();
+  assert.deepEqual(charges.map((row) => row.purchase_date), ["2024-01-15", "2024-02-15", "2024-03-15"]);
+  assert.ok(charges.every((row) => row.installments === 1));
+  // Cobrança de 15/03 cai na fatura de abril (fechamento dia 3).
+  assert.equal((await getCardInvoice(db, 1, "2024-04")).total, 3990);
+  await cancelSubscription(db, 1);
+  await processDue(db, "2024-06-20");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM card_purchases").get().n, 3);
+});
+
+test("pendências mostram fixos só até o fim do mês, sem esconder os atrasados", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.exec(`
+    INSERT INTO fixed_plans(description, category_name, cents, day, next_date, auto_confirm)
+    VALUES ('Salário', 'Receita', 500000, 5, '2024-04-05', 0),
+           ('Luz', 'Contas', -20000, 20, '2024-03-20', 0),
+           ('Aluguel', 'Moradia', -150000, 1, '2024-03-01', 0)
+  `);
+  await processDue(db, "2024-03-25");
+  const pending = await listPendingCommitments(db, "2024-03-25");
+  assert.deepEqual(pending.map((item) => item.description).sort(), ["[Fixo] Contas · Luz", "[Fixo] Moradia · Aluguel"]);
+  const april = await listPendingCommitments(db, "2024-04-01");
+  assert.ok(april.some((item) => item.description === "Salário"));
+});
+
+test("compra sem pagamento e valor fixo podem ser excluídos sem reabrir pendências", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.exec("INSERT INTO credit_cards (name, due_day) VALUES ('Cartão', 10)");
+  const purchase = { card_id: 1, purchase_date: "2024-01-01", firstDue: "2024-01-10", description: "Erro", categoryId: null, cents: 3000, installments: 3 };
+  await savePurchase(db, purchase);
+  await savePurchase(db, { ...purchase, description: "Paga" });
+  await processDue(db, "2024-01-10");
+  const [paid] = (await listPendingCommitments(db, "2024-01-10")).filter((item) => item.description.startsWith("Paga"));
+  await confirmCommitment(db, paid, 1000, "2024-01-10");
+  await assert.rejects(deletePurchase(db, 2), /pagamentos registrados/);
+  await deletePurchase(db, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM card_installments WHERE purchase_id = 1").get().n, 0);
+
+  sqlite.exec("INSERT INTO fixed_plans(description, category_name, cents, day, next_date) VALUES ('Academia', 'Saúde', -10000, 5, '2024-01-05')");
+  await processDue(db, "2024-01-10");
+  const [fixed] = (await listPendingCommitments(db, "2024-01-10")).filter((item) => item.kind === "fixed");
+  await confirmCommitment(db, fixed, 10000, "2024-01-10");
+  await deleteFixedPlan(db, 1);
+  const entry = (await listTransactions(db)).find((row) => row.origin?.kind === "fixed");
+  await removeTransaction(db, entry.entry.id);
+  assert.equal((await listPendingCommitments(db, "2024-01-10")).filter((item) => item.kind === "fixed").length, 0);
+});
+
+test("apagar dados recria as categorias padrão", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.exec("DELETE FROM categories");
+  await seedNativeCategories(db);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM categories").get().n, 8);
 });

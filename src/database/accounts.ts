@@ -51,30 +51,49 @@ export async function accountChoices(database: SQLiteDatabase) {
   );
 }
 
-export async function saveAccount(database: SQLiteDatabase, name: string, id?: number) {
+export async function saveAccount(
+  database: SQLiteDatabase,
+  name: string,
+  id?: number,
+) {
   const label = name.trim();
-  if (!label || label.length > 50) throw new Error("Informe um nome com até 50 caracteres.");
+  if (!label || label.length > 50)
+    throw new Error("Informe um nome com até 50 caracteres.");
   await database.withExclusiveTransactionAsync(async (tx) => {
-    if (await tx.getFirstAsync(
-      "SELECT id FROM accounts WHERE name = ? COLLATE NOCASE AND id <> ?",
-      label, id ?? 0,
-    )) throw new Error("Já existe uma conta com esse nome.");
+    if (
+      await tx.getFirstAsync(
+        "SELECT id FROM accounts WHERE name = ? COLLATE NOCASE AND id <> ?",
+        label,
+        id ?? 0,
+      )
+    )
+      throw new Error("Já existe uma conta com esse nome.");
 
     if (id === undefined) {
       await tx.runAsync("INSERT INTO accounts (name) VALUES (?)", label);
     } else {
-      const updated = await tx.runAsync("UPDATE accounts SET name = ? WHERE id = ?", label, id);
+      const updated = await tx.runAsync(
+        "UPDATE accounts SET name = ? WHERE id = ?",
+        label,
+        id,
+      );
       if (!updated.changes) throw new Error("Conta não encontrada.");
     }
   });
 }
 
 export async function transferBetweenAccounts(
-  database: SQLiteDatabase, fromId: number, toId: number, cents: number, date: string,
+  database: SQLiteDatabase,
+  fromId: number,
+  toId: number,
+  cents: number,
+  date: string,
 ) {
   if (fromId === toId) throw new Error("Escolha duas contas diferentes.");
-  if (!Number.isSafeInteger(cents) || cents <= 0) throw new Error("Informe um valor válido.");
-  if (!Number.isFinite(Date.parse(date))) throw new Error("Informe uma data válida.");
+  if (!Number.isSafeInteger(cents) || cents <= 0)
+    throw new Error("Informe um valor válido.");
+  if (!Number.isFinite(Date.parse(date)))
+    throw new Error("Informe uma data válida.");
   await database.withExclusiveTransactionAsync(async (tx) => {
     const accounts = await accountChoices(tx);
     const from = accounts.find(({ id }) => id === fromId);
@@ -82,11 +101,39 @@ export async function transferBetweenAccounts(
     if (!from || !to) throw new Error("Uma das contas não está disponível.");
     const record = await tx.runAsync(
       "INSERT INTO entries (description, date, value, account_id) VALUES (?, ?, 0, ?)",
-      `${from.name} → ${to.name}`, date, fromId,
+      `${from.name} → ${to.name}`,
+      date,
+      fromId,
     );
     await tx.runAsync(
       "INSERT INTO transfers (entry_id, from_account_id, to_account_id, cents) VALUES (?, ?, ?, ?)",
-      record.lastInsertRowId, fromId, toId, cents,
+      record.lastInsertRowId,
+      fromId,
+      toId,
+      cents,
     );
+  });
+}
+
+// Só exclui contas vazias: sem lançamentos (inclusive saldo inicial) e sem
+// transferências. A conta principal nunca é excluída.
+export async function deleteAccount(database: SQLiteDatabase, id: number) {
+  if (id === primaryAccountId)
+    throw new Error("A conta principal não pode ser excluída.");
+  await database.withExclusiveTransactionAsync(async (tx) => {
+    const used = await tx.getFirstAsync(
+      `SELECT 1 FROM entries WHERE account_id = ?
+       UNION ALL SELECT 1 FROM transfers WHERE from_account_id = ? OR to_account_id = ?
+       LIMIT 1`,
+      id,
+      id,
+      id,
+    );
+    if (used) {
+      throw new Error(
+        "Esta conta tem lançamentos ou transferências. Exclua-os antes de remover a conta.",
+      );
+    }
+    await tx.runAsync("DELETE FROM accounts WHERE id = ?", id);
   });
 }

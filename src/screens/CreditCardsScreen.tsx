@@ -1,14 +1,14 @@
 import { KeyboardFormScroll } from "../components/KeyboardForm";
 import { useCallback, useState } from "react";
 import { Alert } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
+import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import {
   FormActions,
   PlanningCard,
   usePlanningScreen,
 } from "../components/PlanningForm";
-import { processDue, type Card } from "../database/planning";
+import { deleteCard, processDue, type Card } from "../database/planning";
 import { formatCurrency } from "../utils/transactionDates";
 
 type CardSummary = Card & { outstanding: number };
@@ -16,6 +16,7 @@ type Draft = { id?: number; name: string; due: string; closing: string };
 
 export function CreditCardsScreen() {
   const db = useSQLiteContext();
+  const theme = useTheme();
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const refresh = useCallback(async () => {
@@ -149,6 +150,27 @@ export function CreditCardsScreen() {
             }
           >
             Editar cartão
+          </Button>
+          <Button
+            icon="delete-outline"
+            textColor={theme.colors.error}
+            disabled={busy || !!draft}
+            onPress={() =>
+              Alert.alert(
+                "Excluir cartão?",
+                `"${card.name}" será removido. Só é possível excluir cartões sem compras ou assinaturas ativas.`,
+                [
+                  { text: "Cancelar", style: "cancel" },
+                  {
+                    text: "Excluir",
+                    style: "destructive",
+                    onPress: () => void submit(() => deleteCard(db, card.id)),
+                  },
+                ],
+              )
+            }
+          >
+            Excluir cartão
           </Button>
         </PlanningCard>
       ))}

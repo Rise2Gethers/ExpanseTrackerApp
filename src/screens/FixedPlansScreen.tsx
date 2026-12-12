@@ -22,7 +22,12 @@ import {
   usePlanningScreen,
   type CategoryOption,
 } from "../components/PlanningForm";
-import { monthDate, processDue, type FixedPlan } from "../database/planning";
+import {
+  deleteFixedPlan,
+  monthDate,
+  processDue,
+  type FixedPlan,
+} from "../database/planning";
 import {
   displayDay,
   formatCurrency,
@@ -373,6 +378,28 @@ export function FixedPlansScreen() {
           </Button>
           <Button disabled={busy || !!draft} onPress={() => toggle(plan)}>
             {plan.active ? "Pausar" : "Retomar"}
+          </Button>
+          <Button
+            icon="delete-outline"
+            textColor={colors.error}
+            disabled={busy || !!draft}
+            onPress={() =>
+              Alert.alert(
+                "Excluir valor fixo?",
+                `"${plan.description || plan.category_name}" deixará de aparecer nas pendências e na previsão. Os lançamentos já confirmados continuam no Histórico.`,
+                [
+                  { text: "Cancelar", style: "cancel" },
+                  {
+                    text: "Excluir",
+                    style: "destructive",
+                    onPress: () =>
+                      void submit(() => deleteFixedPlan(db, plan.id)),
+                  },
+                ],
+              )
+            }
+          >
+            Excluir
           </Button>
         </PlanningCard>
       ))}

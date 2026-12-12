@@ -11,9 +11,17 @@ import {
 } from "../database/backup";
 import { refreshReminders } from "../notifications/reminders";
 import { resetPlanningSql } from "../database/planning";
+import { seedNativeCategories } from "../database/initializeDatabase";
 import appConfig from "../../app.json";
 import React, { useRef, useState } from "react";
-import { View, StyleSheet, ScrollView, Alert, Image, Platform } from "react-native";
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  Alert,
+  Image,
+  Platform,
+} from "react-native";
 import {
   Text,
   Avatar,
@@ -48,11 +56,16 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
 
   const [dataAction, setDataAction] = useState(false);
   const dataLock = useRef(false);
-  const [backup, setBackup] = useState<Awaited<ReturnType<typeof readBackup>> | null>(null);
+  const [backup, setBackup] = useState<Awaited<
+    ReturnType<typeof readBackup>
+  > | null>(null);
   const [backupText, setBackupText] = useState<string | null>(null);
   const supportsFiles = Platform.OS === "android" || Platform.OS === "ios";
 
-  async function handleDataAction(action: () => Promise<void>, failureMessage: string) {
+  async function handleDataAction(
+    action: () => Promise<void>,
+    failureMessage: string,
+  ) {
     if (dataLock.current || wipeLock.current) return;
     dataLock.current = true;
     setDataAction(true);
@@ -73,20 +86,30 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   function shareData(kind: "json" | "csv") {
     void handleDataAction(async () => {
       if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert("Compartilhamento indisponível", "O dispositivo não oferece um destino para o arquivo.");
+        Alert.alert(
+          "Compartilhamento indisponível",
+          "O dispositivo não oferece um destino para o arquivo.",
+        );
         return;
       }
-      const contents = kind === "json"
-        ? JSON.stringify(await createBackup(database))
-        : await exportTransactionsCsv(database);
+      const contents =
+        kind === "json"
+          ? JSON.stringify(await createBackup(database))
+          : await exportTransactionsCsv(database);
       const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
       const type = kind === "json" ? "backup" : "historico";
-      const file = new File(Paths.cache, `expanse-${type}-${timestamp}.${kind}`);
+      const file = new File(
+        Paths.cache,
+        `expanse-${type}-${timestamp}.${kind}`,
+      );
       file.create();
       await file.write(contents);
       await Sharing.shareAsync(file.uri, {
         mimeType: kind === "json" ? "application/json" : "text/csv",
-        UTI: kind === "json" ? "public.json" : "public.comma-separated-values-text",
+        UTI:
+          kind === "json"
+            ? "public.json"
+            : "public.comma-separated-values-text",
         dialogTitle: kind === "json" ? "Salvar backup" : "Exportar histórico",
       });
     }, "Não foi possível exportar o arquivo.");
@@ -128,12 +151,20 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
       await restoreBackup(database, backup);
       setBackup(null);
       refreshReminders(database);
-      Alert.alert("Backup restaurado", "Os dados do arquivo estão disponíveis neste aparelho.");
+      Alert.alert(
+        "Backup restaurado",
+        "Os dados do arquivo estão disponíveis neste aparelho.",
+      );
     }, "O backup não pôde ser restaurado. Os dados atuais foram preservados.");
   }
 
   async function handleWipeData() {
-    if (confirmation !== confirmationPhrase || wipeLock.current || dataLock.current) return;
+    if (
+      confirmation !== confirmationPhrase ||
+      wipeLock.current ||
+      dataLock.current
+    )
+      return;
     wipeLock.current = true;
     setWiping(true);
     try {
@@ -150,6 +181,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           DELETE FROM wallets;
           INSERT INTO wallets (id, value) VALUES (1, 0);
         `);
+        await seedNativeCategories(transaction);
       });
       refreshReminders(database);
       setShowWipeDialog(false);
@@ -243,35 +275,45 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
               <List.Item
                 title="Salvar backup"
                 description="Crie uma cópia dos lançamentos, cartões e fixos"
-                left={(props) => <List.Icon {...props} icon="database-export-outline" />}
+                left={(props) => (
+                  <List.Icon {...props} icon="database-export-outline" />
+                )}
                 disabled={dataAction}
                 onPress={() => shareData("json")}
               />
               <List.Item
                 title="Restaurar backup"
                 description="Recupere os dados de um arquivo JSON do app"
-                left={(props) => <List.Icon {...props} icon="database-import-outline" />}
+                left={(props) => (
+                  <List.Icon {...props} icon="database-import-outline" />
+                )}
                 disabled={dataAction}
                 onPress={chooseBackup}
               />
               <List.Item
                 title="Colar conteúdo do backup"
                 description="Use o texto completo de um backup JSON"
-                left={(props) => <List.Icon {...props} icon="clipboard-text-outline" />}
+                left={(props) => (
+                  <List.Icon {...props} icon="clipboard-text-outline" />
+                )}
                 disabled={dataAction}
                 onPress={() => setBackupText("")}
               />
               <List.Item
                 title="Exportar histórico em CSV"
                 description="Abra os lançamentos registrados em uma planilha"
-                left={(props) => <List.Icon {...props} icon="file-delimited-outline" />}
+                left={(props) => (
+                  <List.Icon {...props} icon="file-delimited-outline" />
+                )}
                 disabled={dataAction}
                 onPress={() => shareData("csv")}
               />
               <List.Item
                 title="Importar lançamentos em CSV"
                 description="Revise os registros e escolha a conta de destino"
-                left={(props) => <List.Icon {...props} icon="file-import-outline" />}
+                left={(props) => (
+                  <List.Icon {...props} icon="file-import-outline" />
+                )}
                 disabled={dataAction}
                 onPress={() => navigation.navigate("ImportCsv")}
               />
@@ -323,7 +365,9 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           disabled={dataAction}
         />
         <FormDialogActions>
-          <Button disabled={dataAction} onPress={() => setBackupText(null)}>Cancelar</Button>
+          <Button disabled={dataAction} onPress={() => setBackupText(null)}>
+            Cancelar
+          </Button>
           <Button
             disabled={dataAction || !backupText?.trim()}
             loading={dataAction}
@@ -347,15 +391,28 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
                   Backup de {new Date(backup.createdAt).toLocaleString("pt-BR")}
                 </Text>
                 <Text style={{ marginVertical: 12 }}>
-                  {backup.tables.entries.length} lançamentos · {backup.tables.credit_cards.length} cartões · {backup.tables.fixed_plans.length} fixos
+                  {backup.tables.entries.length} lançamentos ·{" "}
+                  {backup.tables.credit_cards.length} cartões ·{" "}
+                  {backup.tables.fixed_plans.length} fixos
                 </Text>
               </>
             )}
-            <Text>Ao restaurar, os dados atuais deste aparelho serão substituídos pelos dados do arquivo.</Text>
+            <Text>
+              Ao restaurar, os dados atuais deste aparelho serão substituídos
+              pelos dados do arquivo.
+            </Text>
           </Dialog.Content>
           <Dialog.Actions>
-            <Button disabled={dataAction} onPress={() => setBackup(null)}>Cancelar</Button>
-            <Button disabled={dataAction} loading={dataAction} onPress={confirmRestore}>Restaurar</Button>
+            <Button disabled={dataAction} onPress={() => setBackup(null)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={dataAction}
+              loading={dataAction}
+              onPress={confirmRestore}
+            >
+              Restaurar
+            </Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>
@@ -366,8 +423,8 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
         onDismiss={() => setShowWipeDialog(false)}
       >
         <Text>
-          Isso apagará os lançamentos e as categorias deste dispositivo e
-          zerará o saldo. A ação é irreversível.
+          Isso apagará os lançamentos e as categorias deste dispositivo e zerará
+          o saldo. A ação é irreversível.
         </Text>
         <TextInput
           label="Digite Apagar todos os dados"
