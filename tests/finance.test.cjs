@@ -27,7 +27,7 @@ let listTransactions,
   removeTransaction,
   setOpeningBalance,
   editManualTransaction;
-let summarizeCashFlow;
+let summarizeCashFlow, matchesRange;
 let listAccounts, saveAccount, transferBetweenAccounts;
 let listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal;
 let seedNativeCategories;
@@ -79,6 +79,7 @@ try {
   ({ parseTransactionsCsv, planCsvImport, importCsvTransactions } = require("../src/database/importCsv.ts"));
   ({ listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal } = require("../src/database/budgetGoals.ts"));
   ({ summarizeCashFlow } = require("../src/utils/cashFlow.ts"));
+  ({ matchesRange } = require("../src/utils/transactionDates.ts"));
 } finally {
   Module._load = nativeLoader;
   if (originalTsLoader) require.extensions[".ts"] = originalTsLoader;
@@ -87,7 +88,6 @@ try {
 
 async function ledger(t) {
   const sqlite = new DatabaseSync(":memory:");
-  t.after(() => sqlite.close());
   const db = {
     execAsync: async (sql) => sqlite.exec(sql),
     getFirstAsync: async (sql, ...args) => sqlite.prepare(sql).get(...args),
@@ -129,7 +129,23 @@ async function ledger(t) {
   await initializeDatabase(db);
   const balance = () =>
     sqlite.prepare("SELECT value FROM wallets WHERE id = 1").get().value;
-  return { db, sqlite, balance };
+  // O saldo fica guardado à parte em wallets (instalações antigas podem ter
+  // saldo sem lançamentos correspondentes, por isso ele não é recalculado).
+  // Toda operação do app precisa mantê-lo igual à soma dos lançamentos: ao fim
+  // de cada teste conferimos isso, salvo nos que alteram wallets diretamente.
+  const ledger = { db, sqlite, balance, legacyBalance: false };
+  t.after(() => {
+    try {
+      if (ledger.legacyBalance) return;
+      const sum = sqlite
+        .prepare("SELECT COALESCE(SUM(CAST(ROUND(value * 100) AS INTEGER)), 0) AS cents FROM entries")
+        .get().cents;
+      assert.equal(Math.round(balance() * 100), sum, "saldo divergiu da soma dos lançamentos");
+    } finally {
+      sqlite.close();
+    }
+  });
+  return ledger;
 }
 
 test("vencimento de cartão fica pendente e desfazer reabre somente o valor confirmado", async (t) => {
@@ -364,7 +380,9 @@ test("parcelas entram no dia do fechamento, inclusive quando vencem no mês segu
 });
 
 test("backup restaura o saldo, lançamentos e cartões e reverte uma restauração inválida", async (t) => {
-  const { db, sqlite, balance } = await ledger(t);
+  const fixture = await ledger(t);
+  fixture.legacyBalance = true; // grava direto no banco, fora das operações do app
+  const { db, sqlite, balance } = fixture;
   sqlite.exec(`
     UPDATE wallets SET value = 42.5 WHERE id = 1;
     INSERT INTO entries (description, date, value)
@@ -388,7 +406,9 @@ test("backup restaura o saldo, lançamentos e cartões e reverte uma restauraç�
 });
 
 test("CSV preserva acentos, valores e aspas e protege descrições tratadas como fórmulas", async (t) => {
-  const { db, sqlite } = await ledger(t);
+  const fixture = await ledger(t);
+  fixture.legacyBalance = true; // grava direto no banco, fora das operações do app
+  const { db, sqlite } = fixture;
   sqlite.prepare("INSERT INTO entries (description, date, value) VALUES (?, ?, ?)").run(
     '=1+1;"café"', "2026-12-03T12:00:00Z", -12.34
   );
@@ -480,7 +500,9 @@ test("CSV exportado sinaliza saldo inicial para evitar reimportá-lo", async (t)
 });
 
 test("limite recorrente soma despesas no mês de Brasília e ignora entradas e transferências", async (t) => {
-  const { db, sqlite } = await ledger(t);
+  const fixture = await ledger(t);
+  fixture.legacyBalance = true; // grava direto no banco, fora das operações do app
+  const { db, sqlite } = fixture;
   const category = sqlite.prepare("SELECT id FROM categories WHERE name = 'Alimentação'").get().id;
   const insert = sqlite.prepare("INSERT INTO entries (description, category_id, date, value, account_id) VALUES ('Teste', ?, ?, ?, ?)");
   await saveAccount(db, "Outra conta");
@@ -582,4 +604,37 @@ test("apagar dados recria as categorias padrão", async (t) => {
   sqlite.exec("DELETE FROM categories");
   await seedNativeCategories(db);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM categories").get().n, 8);
+});
+
+test("CSV aceita milhar sem centavos, sinal antes do R$ e formato americano", () => {
+  const csv = [
+    "Data;Descrição;Valor",
+    "01/03/2024;Milhar;1.234",
+    "01/03/2024;Sinal antes;-R$ 10,00",
+    "01/03/2024;Sinal depois;R$ -2,50",
+    "01/03/2024;Americano;\"1,234.56\"",
+    "01/03/2024;Brasileiro;R$ 1.234,56",
+    "01/03/2024;Dois sinais;-R$ -1,00",
+  ].join("\n");
+  const { entries, errors } = parseTransactionsCsv(csv);
+  assert.deepEqual(entries.map((entry) => entry.cents), [123400, -1000, -250, 123456, 123456]);
+  assert.equal(errors.length, 1);
+});
+
+test("filtro por período no banco respeita o dia de Brasília", async (t) => {
+  const { db } = await ledger(t);
+  for (const [description, date] of [
+    ["Antes", "2024-02-28T02:59:00.000Z"], // 27/02 23:59 em Brasília
+    ["Início", "2024-02-28T03:00:00.000Z"], // 28/02 00:00
+    ["Fim", "2024-03-01T02:59:00.000Z"], // 29/02 23:59
+    ["Depois", "2024-03-01T03:00:00.000Z"], // 01/03 00:00
+  ]) {
+    await db.runAsync("INSERT INTO entries (description, date, value) VALUES (?, ?, 1)", description, date);
+    await db.runAsync("UPDATE wallets SET value = value + 1 WHERE id = 1");
+  }
+  const range = { start: "2024-02-28", end: "2024-02-29" };
+  const rows = (await listTransactions(db, undefined, range))
+    .filter(({ entry }) => matchesRange(entry.date, range))
+    .map(({ entry }) => entry.description);
+  assert.deepEqual(rows, ["Fim", "Início"]);
 });

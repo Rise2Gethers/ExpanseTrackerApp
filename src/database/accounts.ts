@@ -20,6 +20,7 @@ export const transferTableSql = `
     CHECK(from_account_id <> to_account_id)
   );
   CREATE INDEX IF NOT EXISTS entries_account_id ON entries(account_id);
+  CREATE INDEX IF NOT EXISTS entries_date ON entries(date);
 `;
 
 export type Account = { id: number; name: string; balance: number };

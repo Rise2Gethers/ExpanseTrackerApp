@@ -62,10 +62,11 @@ export function HistoryScreen({
 
   useFocusEffect(
     useCallback(() => {
+      if (rangeInvalid) return;
       let active = true;
       setStatus((current) => (current === "loaded" ? current : "loading"));
       processDue(database)
-        .then(() => listTransactions(database))
+        .then(() => listTransactions(database, undefined, range))
         .then((result) => {
           if (!active) return;
           setTransactions(result);
@@ -79,31 +80,44 @@ export function HistoryScreen({
       return () => {
         active = false;
       };
-    }, [database]),
+    }, [database, range, rangeInvalid]),
+  );
+
+  // Texto de busca montado uma vez por carregamento, não a cada tecla digitada.
+  const searchable = useMemo(
+    () =>
+      transactions.map((transaction) => {
+        const { entry, categoryName, transfer, accountName } = transaction;
+        const text = normalize(
+          [
+            transfer ? "Transferência" : (categoryName ?? "Sem categoria"),
+            accountName,
+            entry.description,
+            formatTransactionDate(entry.date),
+            transactionDay(entry.date),
+            (transfer ? transfer.cents / 100 : entry.value)
+              .toFixed(2)
+              .replace(".", ","),
+          ].join(" "),
+        );
+        return { transaction, text };
+      }),
+    [transactions],
   );
 
   const filtered = useMemo(() => {
     if (rangeInvalid) return [];
     const terms = normalize(search.trim()).split(/\s+/).filter(Boolean);
-    return transactions.filter(({ entry, categoryName, transfer, accountName }) => {
-      if (!matchesRange(entry.date, range)) return false;
-      if (transfer && type !== "all") return false;
-      if (type === "income" && entry.value < 0) return false;
-      if (type === "expense" && entry.value >= 0) return false;
-      if (!terms.length) return true;
-      const text = normalize(
-        [
-          transfer ? "Transferência" : categoryName ?? "Sem categoria",
-          accountName,
-          entry.description,
-          formatTransactionDate(entry.date),
-          transactionDay(entry.date),
-          (transfer ? transfer.cents / 100 : entry.value).toFixed(2).replace(".", ","),
-        ].join(" "),
-      );
-      return terms.every((term) => text.includes(term));
-    });
-  }, [range, rangeInvalid, search, transactions, type]);
+    return searchable
+      .filter(({ transaction: { entry, transfer }, text }) => {
+        if (!matchesRange(entry.date, range)) return false;
+        if (transfer && type !== "all") return false;
+        if (type === "income" && entry.value < 0) return false;
+        if (type === "expense" && entry.value >= 0) return false;
+        return terms.every((term) => text.includes(term));
+      })
+      .map(({ transaction }) => transaction);
+  }, [range, rangeInvalid, search, searchable, type]);
 
   function toggleSelection(id: number) {
     if (deleteLock.current) return;

@@ -1,19 +1,16 @@
-// Importa apenas as APIs locais para evitar inicializar push remoto no Expo Go.
-import { cancelScheduledNotificationAsync } from "expo-notifications/build/cancelScheduledNotificationAsync";
-import { getAllScheduledNotificationsAsync } from "expo-notifications/build/getAllScheduledNotificationsAsync";
-import { scheduleNotificationAsync } from "expo-notifications/build/scheduleNotificationAsync";
-import { setNotificationChannelAsync } from "expo-notifications/build/setNotificationChannelAsync";
-import { AndroidImportance } from "expo-notifications/build/NotificationChannelManager.types";
 import {
+  AndroidImportance,
+  cancelScheduledNotificationAsync,
+  getAllScheduledNotificationsAsync,
   getPermissionsAsync,
-  requestPermissionsAsync,
-} from "expo-notifications/build/NotificationPermissions";
-import {
   IosAuthorizationStatus,
+  requestPermissionsAsync,
+  SchedulableTriggerInputTypes,
+  scheduleNotificationAsync,
+  setNotificationChannelAsync,
+  setNotificationHandler,
   type NotificationPermissionsStatus,
-} from "expo-notifications/build/NotificationPermissions.types";
-import { setNotificationHandler } from "expo-notifications/build/NotificationsHandler";
-import { SchedulableTriggerInputTypes } from "expo-notifications/build/Notifications.types";
+} from "./expoNotifications";
 import { isRunningInExpoGo } from "expo";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { Platform } from "react-native";
@@ -49,7 +46,10 @@ async function reminderChannel() {
   } catch (error) {
     // expo/expo#53907: o Expo Go 58 pode falhar ao acessar canais no Android.
     // Sem um ID explícito, a entrega usa o canal padrão do cliente.
-    if (!isRunningInExpoGo() || !String(error).includes("NullPointerException")) {
+    if (
+      !isRunningInExpoGo() ||
+      !String(error).includes("NullPointerException")
+    ) {
       throw error;
     }
     useDefaultChannel = true;
@@ -187,7 +187,8 @@ export function syncReminders(db: SQLiteDatabase) {
   if (!supported) return Promise.resolve();
   const job = queue.then(async () => {
     const { enabled, permitted } = await getReminderSettings(db);
-    const activeChannel = enabled && permitted ? await reminderChannel() : undefined;
+    const activeChannel =
+      enabled && permitted ? await reminderChannel() : undefined;
     const desired = new Map(
       (enabled && permitted ? await upcomingReminders(db) : []).map((item) => [
         item.id,
@@ -198,9 +199,10 @@ export function syncReminders(db: SQLiteDatabase) {
       if (!existing.identifier.startsWith(prefix)) continue;
       if (existing.identifier === testId && permitted) continue;
       const item = desired.get(existing.identifier);
-      const existingChannel = existing.trigger && "channelId" in existing.trigger
-        ? existing.trigger.channelId ?? undefined
-        : undefined;
+      const existingChannel =
+        existing.trigger && "channelId" in existing.trigger
+          ? (existing.trigger.channelId ?? undefined)
+          : undefined;
       if (
         item &&
         existingChannel === activeChannel &&

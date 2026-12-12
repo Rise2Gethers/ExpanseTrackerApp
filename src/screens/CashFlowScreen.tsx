@@ -69,10 +69,11 @@ export function CashFlowScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (invalidRange) return;
       let active = true;
       setStatus("loading");
       processDue(database)
-        .then(() => listTransactions(database))
+        .then(() => listTransactions(database, undefined, range))
         .then((rows) => {
           if (!active) return;
           setTransactions(rows);
@@ -85,7 +86,7 @@ export function CashFlowScreen() {
       return () => {
         active = false;
       };
-    }, [database]),
+    }, [database, range, invalidRange]),
   );
 
   const chart = useMemo(

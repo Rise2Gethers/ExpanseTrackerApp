@@ -1,8 +1,16 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { primaryAccountId } from "./accounts";
-import { account, category, entry, entryOrigin, transfer, wallet } from "./schemas/productSchema";
+import type { DateRange } from "../utils/transactionDates";
+import {
+  account,
+  category,
+  entry,
+  entryOrigin,
+  transfer,
+  wallet,
+} from "./schemas/productSchema";
 
 function transactionQuery(database: SQLiteDatabase) {
   return drizzle(database)
@@ -22,14 +30,27 @@ function transactionQuery(database: SQLiteDatabase) {
     .$dynamic();
 }
 
+function shiftDay(day: string, days: number) {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+// O período (dias de Brasília) é aplicado no SQL com um dia de folga em cada
+// ponta, pois as datas ficam gravadas em UTC; quem chama refina o resultado
+// com matchesRange. Assim o banco usa o índice por data e não lê tudo.
 export async function listTransactions(
   database: SQLiteDatabase,
   limit?: number,
+  range?: DateRange,
 ) {
-  const query = transactionQuery(database).orderBy(
-    desc(entry.date),
-    desc(entry.id),
-  );
+  const bounds = [
+    range?.start ? gte(entry.date, shiftDay(range.start, -1)) : undefined,
+    range?.end ? lt(entry.date, shiftDay(range.end, 2)) : undefined,
+  ];
+  const query = transactionQuery(database)
+    .where(and(...bounds))
+    .orderBy(desc(entry.date), desc(entry.id));
   return (limit === undefined ? query : query.limit(limit)).all();
 }
 
@@ -123,7 +144,10 @@ export async function editManualTransaction(
   });
 }
 
-export async function getOpeningBalance(database: SQLiteDatabase, accountId = primaryAccountId) {
+export async function getOpeningBalance(
+  database: SQLiteDatabase,
+  accountId = primaryAccountId,
+) {
   return database.getFirstAsync<{ id: number; value: number; date: string }>(
     "SELECT e.id, e.value, e.date FROM entries e JOIN entry_origins o ON o.entry_id = e.id WHERE o.kind = 'opening' AND e.account_id = ?",
     accountId,
@@ -138,7 +162,12 @@ export async function setOpeningBalance(
 ) {
   if (!Number.isSafeInteger(cents)) throw Error("Informe um saldo válido.");
   await database.withExclusiveTransactionAsync(async (tx) => {
-    if (!(await tx.getFirstAsync("SELECT id FROM accounts WHERE id = ?", accountId))) {
+    if (
+      !(await tx.getFirstAsync(
+        "SELECT id FROM accounts WHERE id = ?",
+        accountId,
+      ))
+    ) {
       throw Error("Conta não encontrada.");
     }
     const current = await getOpeningBalance(tx, accountId);
