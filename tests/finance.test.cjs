@@ -27,7 +27,8 @@ let listTransactions,
   removeTransaction,
   setOpeningBalance,
   editManualTransaction;
-let summarizeCashFlow, matchesRange;
+let matchesRange;
+let summarizeInsights, previousRange, periodRange, loadRange;
 let listAccounts, saveAccount, transferBetweenAccounts, deleteAccount;
 let listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal;
 let seedNativeCategories;
@@ -78,8 +79,8 @@ try {
   ({ listAccounts, saveAccount, transferBetweenAccounts, deleteAccount } = require("../src/database/accounts.ts"));
   ({ parseTransactionsCsv, planCsvImport, importCsvTransactions } = require("../src/database/importCsv.ts"));
   ({ listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal } = require("../src/database/budgetGoals.ts"));
-  ({ summarizeCashFlow } = require("../src/utils/cashFlow.ts"));
   ({ matchesRange } = require("../src/utils/transactionDates.ts"));
+  ({ summarizeInsights, previousRange, periodRange, loadRange } = require("../src/utils/insights.ts"));
 } finally {
   Module._load = nativeLoader;
   if (originalTsLoader) require.extensions[".ts"] = originalTsLoader;
@@ -221,7 +222,7 @@ test("saldo de abertura é ajustável e fica fora do fluxo de receitas e despesa
   assert.equal(balance(), 165);
   const rows = await listTransactions(db);
   assert.equal(rows.length, 2);
-  const flow = summarizeCashFlow(rows, {
+  const flow = summarizeInsights(rows, {
     start: "2024-01-01",
     end: "2024-01-31",
   });
@@ -435,7 +436,8 @@ test("transferência move saldo entre contas, aparece uma vez e não entra no fl
   const transfers = rows.filter((row) => row.transfer);
   assert.equal(transfers.length, 1);
   assert.equal(transfers[0].transfer.cents, 35000);
-  assert.equal(summarizeCashFlow(rows, { start: "", end: "" }).series.length, 0);
+  const flow = summarizeInsights(rows, { start: "2026-12-01", end: "2026-12-31" });
+  assert.equal(flow.income + flow.expenses, 0);
   await assert.rejects(editManualTransaction(db, transfers[0].entry.id, "", 1, date));
 
   const backup = await readBackup(db, JSON.stringify(await createBackup(db)));
@@ -680,4 +682,64 @@ test("fixos e cartões já existentes passam a usar a conta principal", async (t
   const restored = await readBackup(db, JSON.stringify({ ...backup, version: 4 }));
   assert.equal(restored.tables.credit_cards[0].account_id, 1);
   assert.equal(restored.tables.fixed_plans[0].account_id, 1);
+});
+
+test("visão geral separa fixo, avulso e cartão pela data de pagamento", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  await saveAccount(db, "Banco B");
+  sqlite.exec(`
+    INSERT INTO categories (name, color, is_income) VALUES ('Moradia', '#000', 0);
+    INSERT INTO fixed_plans (description, category_id, category_name, cents, day, next_date, auto_confirm)
+    VALUES ('Aluguel', 9, 'Moradia', -100000, 5, '2024-02-05', 1),
+           ('Salário', 7, 'Salário', 500000, 5, '2024-02-05', 1);
+    INSERT INTO credit_cards (name, due_day) VALUES ('Cartão', 10);
+  `);
+  // Compra em janeiro, paga em março: conta em março (regime de caixa).
+  await savePurchase(db, {
+    card_id: 1, purchase_date: "2024-01-20", firstDue: "2024-03-10",
+    description: "Notebook", categoryId: 4, cents: 300000, installments: 1,
+  });
+  await processDue(db, "2024-03-10");
+  await payCardInvoice(db, 1, "2024-03", 300000, "2024-03-10");
+  for (const [description, category, date, value, account] of [
+    ["Mercado", 1, "2024-03-12T15:00:00.000Z", -200, 1],
+    ["Uber", 2, "2024-03-13T15:00:00.000Z", -50, 2],
+    ["Mercado", 1, "2024-02-12T15:00:00.000Z", -100, 1],
+  ]) {
+    await db.runAsync(
+      "INSERT INTO entries (description, category_id, date, value, account_id) VALUES (?, ?, ?, ?, ?)",
+      description, category, date, value, account,
+    );
+    await db.runAsync("UPDATE wallets SET value = ROUND(value + ?, 2) WHERE id = 1", value);
+  }
+  await transferBetweenAccounts(db, 1, 2, 10000, "2024-03-14T15:00:00.000Z");
+
+  const range = periodRange("month", "2024-03-31");
+  const rows = await listTransactions(db, undefined, loadRange(range));
+  const march = summarizeInsights(rows, range);
+  assert.equal(march.income, 500000);
+  assert.equal(march.expenses, 100000 + 300000 + 20000 + 5000);
+  assert.deepEqual(march.composition, { fixed: 100000, single: 25000, card: 300000 });
+  assert.equal(march.committedShare, 0.2);
+  assert.equal(march.previous.expenses, 100000 + 10000);
+  assert.equal(march.expenseCategories[0].name, "Compras");
+  const food = march.expenseCategories.find((item) => item.name === "Alimentação");
+  assert.equal(food.cents, 20000);
+  assert.equal(food.previousCents, 10000);
+  assert.deepEqual(march.trend.slice(-2).map((p) => p.month), ["2024-02", "2024-03"]);
+  assert.equal(march.trend[11].expenses, 425000);
+
+  const onlySingle = summarizeInsights(rows, range, { categories: [], accounts: [2], kinds: ["single"] });
+  assert.equal(onlySingle.expenses, 5000);
+  assert.equal(onlySingle.income, 0);
+  const onlyFood = summarizeInsights(rows, range, { categories: [1], accounts: [], kinds: [] });
+  assert.equal(onlyFood.expenses, 20000);
+});
+
+test("período anterior compara meses com meses e dias com dias", () => {
+  assert.deepEqual(previousRange({ start: "2024-03-01", end: "2024-03-12" }), { start: "2024-02-01", end: "2024-02-12" });
+  assert.deepEqual(previousRange({ start: "2024-03-01", end: "2024-03-31" }), { start: "2024-02-01", end: "2024-02-29" });
+  assert.deepEqual(previousRange({ start: "2024-01-01", end: "2024-03-31" }), { start: "2023-10-01", end: "2023-12-31" });
+  assert.deepEqual(previousRange({ start: "2024-03-10", end: "2024-03-19" }), { start: "2024-02-29", end: "2024-03-09" });
+  assert.deepEqual(periodRange("lastMonth", "2024-03-15"), { start: "2024-02-01", end: "2024-02-29" });
 });

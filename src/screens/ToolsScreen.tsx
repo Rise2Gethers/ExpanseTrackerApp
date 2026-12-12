@@ -10,18 +10,18 @@ export function ToolsScreen({
     <ScrollView contentContainerStyle={styles.content}>
       <Surface style={styles.card}>
         <List.Item
+          title="Visão geral"
+          description="Gastos fixos, avulsos e no cartão, categorias e evolução"
+          left={(props) => <List.Icon {...props} icon="chart-box-outline" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          onPress={() => navigation.navigate("Insights")}
+        />
+        <List.Item
           title="Limites e metas"
           description="Acompanhe gastos por categoria e o valor guardado"
           left={(props) => <List.Icon {...props} icon="target" />}
           right={(props) => <List.Icon {...props} icon="chevron-right" />}
           onPress={() => navigation.navigate("FinancialPlan")}
-        />
-        <List.Item
-          title="Gráfico de receitas e despesas"
-          description="Compare os valores por período"
-          left={(props) => <List.Icon {...props} icon="chart-bar" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
-          onPress={() => navigation.navigate("CashFlow")}
         />
         <List.Item
           title="Gerenciar categorias"

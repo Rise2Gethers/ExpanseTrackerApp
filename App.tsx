@@ -36,7 +36,7 @@ import { lightTheme, darkTheme } from "./src/theme";
 import { FinancialPlanScreen } from "./src/screens/FinancialPlanScreen";
 import { ImportCsvScreen } from "./src/screens/ImportCsvScreen";
 import { AccountsScreen } from "./src/screens/AccountsScreen";
-import { CashFlowScreen } from "./src/screens/CashFlowScreen";
+import { InsightsScreen } from "./src/screens/InsightsScreen";
 import { FixedPlansScreen } from "./src/screens/FixedPlansScreen";
 import { CreditCardsScreen } from "./src/screens/CreditCardsScreen";
 import { CardInvoiceScreen } from "./src/screens/CardInvoiceScreen";
@@ -74,7 +74,7 @@ export type RootStackParams = {
   ManageCards: undefined;
   CardPurchases: { id: number; purchaseId: number };
   NewCardPurchase: { id?: number } | undefined;
-  CashFlow: undefined;
+  Insights: undefined;
   TransactionDetails: { id: number };
   EntryTypePicker: undefined;
   NewEntryScreen: { type: "income" | "expense" };
@@ -319,9 +319,21 @@ function AppContent() {
             component={SettingsScreen}
             options={{ headerShown: false }}
           />
-          <Stack.Screen name="FinancialPlan" component={FinancialPlanScreen} options={{ title: "Limites e metas" }} />
-          <Stack.Screen name="ImportCsv" component={ImportCsvScreen} options={{ title: "Importar lançamentos" }} />
-          <Stack.Screen name="Accounts" component={AccountsScreen} options={{ title: "Contas" }} />
+          <Stack.Screen
+            name="FinancialPlan"
+            component={FinancialPlanScreen}
+            options={{ title: "Limites e metas" }}
+          />
+          <Stack.Screen
+            name="ImportCsv"
+            component={ImportCsvScreen}
+            options={{ title: "Importar lançamentos" }}
+          />
+          <Stack.Screen
+            name="Accounts"
+            component={AccountsScreen}
+            options={{ title: "Contas" }}
+          />
           <Stack.Screen
             name="Notifications"
             component={NotificationsScreen}
@@ -383,9 +395,9 @@ function AppContent() {
             options={{ title: "Saldo inicial" }}
           />
           <Stack.Screen
-            name="CashFlow"
-            component={CashFlowScreen}
-            options={{ title: "Receitas e despesas" }}
+            name="Insights"
+            component={InsightsScreen}
+            options={{ title: "Visão geral" }}
           />
           <Stack.Screen
             name="TransactionDetails"
