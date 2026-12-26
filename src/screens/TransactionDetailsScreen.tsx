@@ -31,6 +31,8 @@ import {
 import { CalendarDateField } from "../components/CalendarDateField";
 import { refreshReminders } from "../notifications/reminders";
 import type { RootStackParams } from "../../App";
+import { receiptForEntry, type SavedReceipt } from "../database/receipts";
+import { ReceiptItems } from "../components/ReceiptBanner";
 
 export function TransactionDetailsScreen({
   route,
@@ -50,6 +52,7 @@ export function TransactionDetailsScreen({
     date: string;
   }>();
   const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState<SavedReceipt | null>(null);
   const lock = useRef(false);
   const kind = transaction?.origin?.kind;
   const canEdit =
@@ -128,6 +131,11 @@ export function TransactionDetailsScreen({
 
   useEffect(() => {
     let active = true;
+    receiptForEntry(database, id)
+      .then((result) => {
+        if (active) setReceipt(result);
+      })
+      .catch((error) => console.error("Erro ao carregar nota fiscal:", error));
     getTransaction(database, id)
       .then((result) => {
         if (!active) return;
@@ -156,33 +164,56 @@ export function TransactionDetailsScreen({
         (transaction ? (
           <Surface style={styles.card}>
             <Icon
-              source={transaction.transfer ? "swap-horizontal" : transaction.icon ?? "dots-horizontal"}
+              source={
+                transaction.transfer
+                  ? "swap-horizontal"
+                  : (transaction.icon ?? "dots-horizontal")
+              }
               size={30}
               color={theme.colors.primary}
             />
             <Text variant="titleLarge">
-              {transaction.transfer ? "Transferência" : kind === "opening"
-                ? "Saldo inicial"
-                : (transaction.categoryName ?? "Sem categoria")}
+              {transaction.transfer
+                ? "Transferência"
+                : kind === "opening"
+                  ? "Saldo inicial"
+                  : (transaction.categoryName ?? "Sem categoria")}
             </Text>
             <Text variant="headlineMedium">
-              {formatCurrency(transaction.transfer ? transaction.transfer.cents / 100 : transaction.entry.value)}
+              {formatCurrency(
+                transaction.transfer
+                  ? transaction.transfer.cents / 100
+                  : transaction.entry.value,
+              )}
             </Text>
             <Text>
-              {transaction.transfer ? "Entre contas" : kind === "opening"
-                ? "Ajuste de abertura"
-                : transaction.entry.value >= 0
-                  ? "Receita"
-                  : "Despesa"}{" "}
+              {transaction.transfer
+                ? "Entre contas"
+                : kind === "opening"
+                  ? "Ajuste de abertura"
+                  : transaction.entry.value >= 0
+                    ? "Receita"
+                    : "Despesa"}{" "}
               · {formatTransactionDate(transaction.entry.date)}
             </Text>
             {!transaction.transfer && transaction.accountName && (
               <Text>Conta · {transaction.accountName}</Text>
             )}
-            <Text variant="labelLarge">{transaction.transfer ? "Origem → Destino" : "Descrição"}</Text>
+            <Text variant="labelLarge">
+              {transaction.transfer ? "Origem → Destino" : "Descrição"}
+            </Text>
             <Text selectable>
               {transaction.entry.description.trim() || "Sem descrição"}
             </Text>
+            {receipt && receipt.items.length > 0 && (
+              <>
+                <Text variant="labelLarge">
+                  Itens da nota fiscal
+                  {receipt.store ? ` · ${receipt.store}` : ""}
+                </Text>
+                <ReceiptItems items={receipt.items} />
+              </>
+            )}
             {canEdit &&
               (draft ? (
                 <>

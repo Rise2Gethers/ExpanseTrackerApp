@@ -18,13 +18,7 @@ import {
   Platform,
   FlatList,
 } from "react-native";
-import {
-  Text,
-  Button,
-  TextInput,
-  Icon,
-  useTheme,
-} from "react-native-paper";
+import { Text, Button, TextInput, Icon, useTheme } from "react-native-paper";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParams } from "../../App";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -40,6 +34,17 @@ import * as schema from "../database/schemas/productSchema";
 import { accountChoices, primaryAccountId } from "../database/accounts";
 import { AccountField } from "../components/AccountField";
 import { InputAmount } from "../components/index";
+import { ReceiptBanner } from "../components/ReceiptBanner";
+import { linkReceipt, storeCategory } from "../database/receipts";
+import { storeName } from "../utils/nfce";
+
+// Data da nota (AAAA-MM-DD) ao meio-dia local, para não mudar de dia.
+function receiptDate(day: string | null | undefined) {
+  if (!day) return new Date();
+  const [year, month, date] = day.split("-").map(Number);
+  const value = new Date(year, month - 1, date, 12);
+  return value > new Date() ? new Date() : value;
+}
 
 type Category = typeof schema.category.$inferSelect;
 
@@ -58,14 +63,21 @@ type NewEntryScreenProps = NativeStackScreenProps<
 
 export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
   const isIncome = route.params.type === "income";
+  const receipt = isIncome ? undefined : route.params.receipt;
   const theme = useTheme();
   const database = useSQLiteContext();
   const db = useMemo(() => drizzle(database, { schema }), [database]);
 
-  const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof accountChoices>>>([]);
+  const [accounts, setAccounts] = useState<
+    Awaited<ReturnType<typeof accountChoices>>
+  >([]);
   const [accountId, setAccountId] = useState(primaryAccountId);
-  const [amount, setAmount] = useState<number>(0);
-  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState<number>(
+    receipt ? receipt.cents / 100 : 0,
+  );
+  const [description, setDescription] = useState(
+    receipt?.store ? storeName(receipt.store, receipt.cnpj) : "",
+  );
   const formScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const descriptionFocused = useRef(false);
 
@@ -80,7 +92,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
     return () => keyboard.remove();
   }, [revealDescription]);
 
-  const [date, setDate] = useState(new Date());
+  const [date, setDate] = useState(() => receiptDate(receipt?.issuedAt));
   const [showDatePicker, setShowDatePicker] = useState(false);
 
   // ── Categorias ────────────────────────────────────────────────────────
@@ -140,11 +152,21 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
         const sorted = [...cats].sort(
           (a, b) => (countMap[b.id] ?? 0) - (countMap[a.id] ?? 0),
         );
+        // Nota fiscal: sugere a categoria usada da última vez nesta loja.
+        const rememberedId = receipt
+          ? await storeCategory(database, receipt.cnpj)
+          : null;
+        const remembered = cats.find(({ id }) => id === rememberedId);
         if (!active) return;
-        setTopCategories(sorted.slice(0, 5));
+        const top = sorted.slice(0, 5);
+        if (remembered && !top.some(({ id }) => id === remembered.id)) {
+          top.unshift(remembered);
+          top.length = Math.min(top.length, 5);
+        }
+        setTopCategories(top);
 
-        // Pré-seleciona a primeira do top
-        setSelectedCategory(sorted[0] ?? null);
+        // Pré-seleciona a categoria da loja ou a primeira do top
+        setSelectedCategory(remembered ?? sorted[0] ?? null);
       } catch (error) {
         console.error("Erro ao carregar dados iniciais:", error);
       }
@@ -154,7 +176,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
     return () => {
       active = false;
     };
-  }, [database, db, isIncome]);
+  }, [database, db, isIncome, receipt]);
 
   async function createCategory() {
     const name = categoryName.trim();
@@ -208,16 +230,32 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
       const finalAmount = selectedCategory.isIncome ? amount : -amount;
       await database.withExclusiveTransactionAsync(async (transaction) => {
         const tx = drizzle(transaction, { schema });
-        if (!(await transaction.getFirstAsync("SELECT id FROM accounts WHERE id = ?", accountId))) {
+        if (
+          !(await transaction.getFirstAsync(
+            "SELECT id FROM accounts WHERE id = ?",
+            accountId,
+          ))
+        ) {
           throw new Error("A conta selecionada não está disponível.");
         }
-        await tx.insert(schema.entry).values({
-          accountId,
-          description: description.trim(),
-          categoryId: selectedCategory.id,
-          date: date.toISOString(),
-          value: finalAmount,
-        });
+        const [saved] = await tx
+          .insert(schema.entry)
+          .values({
+            accountId,
+            description: description.trim(),
+            categoryId: selectedCategory.id,
+            date: date.toISOString(),
+            value: finalAmount,
+          })
+          .returning({ id: schema.entry.id });
+        if (receipt) {
+          await linkReceipt(
+            transaction,
+            { ...receipt, cents: Math.round(amount * 100) },
+            { entryId: saved.id },
+            selectedCategory.id,
+          );
+        }
         await tx
           .insert(schema.wallet)
           .values({ id: 1, value: finalAmount })
@@ -321,6 +359,16 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
         keyboardDismissMode="on-drag"
         style={[styles.container, { backgroundColor: theme.colors.background }]}
       >
+        {receipt && (
+          <ReceiptBanner
+            store={receipt.store}
+            paymentLabel={receipt.paymentLabel}
+            items={receipt.items}
+            switchLabel="Lançar no cartão de crédito"
+            onSwitch={() => navigation.replace("NewCardPurchase", { receipt })}
+          />
+        )}
+
         {/* Valor */}
         <View style={styles.amountContainer}>
           <InputAmount value={amount} onChangeValue={setAmount} />
@@ -328,7 +376,13 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
 
         {accounts.length > 1 && (
           <View style={{ gap: 6, marginBottom: 16 }}>
-            <AccountField label="Conta" accounts={accounts} value={accountId} onChange={setAccountId} disabled={saving} />
+            <AccountField
+              label="Conta"
+              accounts={accounts}
+              value={accountId}
+              onChange={setAccountId}
+              disabled={saving}
+            />
           </View>
         )}
 
@@ -392,7 +446,9 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
           Outro
         </Button>
         <FormDialog
-          title={isIncome ? "Nova categoria de receita" : "Nova categoria de despesa"}
+          title={
+            isIncome ? "Nova categoria de receita" : "Nova categoria de despesa"
+          }
           visible={showCreateCategory}
           dismissable={!creatingCategory}
           onDismiss={() => setShowCreateCategory(false)}

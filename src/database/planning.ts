@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { transactionDay } from "../utils/transactionDates";
 import { primaryAccountId } from "./accounts";
+import { linkReceipt, type ReceiptDraft } from "./receipts";
 
 export type FixedPlan = {
   id: number;
@@ -281,6 +282,7 @@ export async function savePurchase(
     categoryId: number | null;
     firstDue?: string;
   },
+  receipt?: ReceiptDraft,
 ) {
   await db.withExclusiveTransactionAsync(async (tx) => {
     const card = await tx.getFirstAsync<Card>(
@@ -298,12 +300,15 @@ export async function savePurchase(
     ) {
       throw Error("Confira o valor, as parcelas e a data da primeira fatura.");
     }
-    await insertPurchase(
+    const purchaseId = await insertPurchase(
       tx,
       card,
       { ...purchase, subscriptionId: null },
       firstDue,
     );
+    if (receipt) {
+      await linkReceipt(tx, receipt, { purchaseId }, purchase.categoryId);
+    }
   });
 }
 
@@ -345,6 +350,7 @@ async function insertPurchase(
       cents,
     );
   }
+  return result.lastInsertRowId;
 }
 
 // Lança no cartão cada cobrança de assinatura cuja data já chegou, como uma
@@ -477,6 +483,7 @@ export async function deletePurchase(db: SQLiteDatabase, purchaseId: number) {
         "Esta compra tem pagamentos registrados. Desfaça-os no Histórico antes de excluir.",
       );
     }
+    await tx.runAsync("DELETE FROM receipts WHERE purchase_id = ?", purchaseId);
     await tx.runAsync(
       "DELETE FROM card_installments WHERE purchase_id = ?",
       purchaseId,

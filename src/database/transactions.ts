@@ -91,6 +91,10 @@ export async function removeTransactions(
       }
       await db.delete(transfer).where(inArray(transfer.entryId, chunk));
       await db.delete(entryOrigin).where(inArray(entryOrigin.entryId, chunk));
+      await transaction.runAsync(
+        `DELETE FROM receipts WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
+        ...chunk,
+      );
       const removed = await db
         .delete(entry)
         .where(inArray(entry.id, chunk))

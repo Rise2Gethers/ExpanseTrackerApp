@@ -19,12 +19,14 @@ const tables = [
   "transfers",
   "category_budgets",
   "savings_goals",
+  "receipts",
+  "store_categories",
 ] as const;
 const format = "expanse-tracker-backup";
 type Row = Record<string, string | number | null>;
 type Backup = {
   format: typeof format;
-  version: 5;
+  version: 6;
   createdAt: string;
   tables: Record<(typeof tables)[number], Row[]>;
 };
@@ -33,7 +35,7 @@ type Column = { name: string; type: string; pk: number; notnull: number };
 export async function createBackup(database: SQLiteDatabase) {
   const backup: Backup = {
     format,
-    version: 5,
+    version: 6,
     createdAt: new Date().toISOString(),
     tables: {} as Backup["tables"],
   };
@@ -70,7 +72,7 @@ export async function readBackup(
   }
   if (
     backup?.format !== format ||
-    ![1, 2, 3, 4, 5].includes(backup.version) ||
+    ![1, 2, 3, 4, 5, 6].includes(backup.version) ||
     typeof backup.createdAt !== "string" ||
     !Number.isFinite(Date.parse(backup.createdAt))
   ) {
@@ -124,6 +126,16 @@ export async function readBackup(
       );
     }
     backup.version = 5;
+  }
+  // A versão 6 inclui as notas fiscais lidas pelo QR code.
+  if (
+    backup.version === 5 &&
+    backup.tables &&
+    typeof backup.tables === "object"
+  ) {
+    backup.tables.receipts = [];
+    backup.tables.store_categories = [];
+    backup.version = 6;
   }
   for (const table of tables) {
     const columns = await database.getAllAsync<Column>(

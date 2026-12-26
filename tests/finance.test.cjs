@@ -29,6 +29,7 @@ let listTransactions,
   editManualTransaction;
 let matchesRange;
 let summarizeInsights, previousRange, periodRange, loadRange;
+let parseNfceQr, parseNfcePage, validAccessKey, storeName, findReceipt, storeCategory, receiptForEntry;
 let listAccounts, saveAccount, transferBetweenAccounts, deleteAccount;
 let listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal;
 let seedNativeCategories;
@@ -81,6 +82,8 @@ try {
   ({ listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal } = require("../src/database/budgetGoals.ts"));
   ({ matchesRange } = require("../src/utils/transactionDates.ts"));
   ({ summarizeInsights, previousRange, periodRange, loadRange } = require("../src/utils/insights.ts"));
+  ({ parseNfceQr, parseNfcePage, validAccessKey, storeName } = require("../src/utils/nfce.ts"));
+  ({ findReceipt, storeCategory, receiptForEntry } = require("../src/database/receipts.ts"));
 } finally {
   Module._load = nativeLoader;
   if (originalTsLoader) require.extensions[".ts"] = originalTsLoader;
@@ -403,7 +406,7 @@ test("backup restaura o saldo, lançamentos e cartões e reverte uma restauraç�
   await assert.rejects(restoreBackup(db, invalid));
   assert.equal(balance(), 42.5);
   assert.equal((await listTransactions(db)).length, 1);
-  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 6 })));
+  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 7 })));
 });
 
 test("CSV preserva acentos, valores e aspas e protege descrições tratadas como fórmulas", async (t) => {
@@ -742,4 +745,133 @@ test("período anterior compara meses com meses e dias com dias", () => {
   assert.deepEqual(previousRange({ start: "2024-01-01", end: "2024-03-31" }), { start: "2023-10-01", end: "2023-12-31" });
   assert.deepEqual(previousRange({ start: "2024-03-10", end: "2024-03-19" }), { start: "2024-02-29", end: "2024-03-09" });
   assert.deepEqual(periodRange("lastMonth", "2024-03-15"), { start: "2024-02-01", end: "2024-02-29" });
+});
+
+// Chave de acesso fictícia com dígito verificador válido.
+function fakeAccessKey(uf = "33", model = "65") {
+  const base = `${uf}2612123456780001${"95"}${model}001000000123112345678`;
+  assert.equal(base.length, 43);
+  let sum = 0;
+  let weight = 2;
+  for (let index = 42; index >= 0; index--) {
+    sum += Number(base[index]) * weight;
+    weight = weight === 9 ? 2 : weight + 1;
+  }
+  const rest = sum % 11;
+  return base + (rest < 2 ? 0 : 11 - rest);
+}
+
+const fakeNfcePage = `<html><body><div id="conteudo">
+  <div class="txtCenter"><div id="u20" class="txtTopo">MERCADO EXEMPLO LTDA</div>
+  <div class="text">CNPJ: 12.345.678/0001-95</div></div>
+  <table id="tabResult">
+    <tr id="Item + 1"><td><span class="txtTit">ARROZ TIPO 1 5KG</span><span class="RCod">(Código: 1 )</span><br>
+      <span class="Rqtd"><strong>Qtde.:</strong>2</span><span class="RUN"><strong>UN: </strong>UN</span>
+      <span class="RvlUnit"><strong>Vl. Unit.:</strong>&nbsp;8,50</span></td>
+      <td class="txtTit noWrap">Vl. Total<br><span class="valor">17,00</span></td></tr>
+    <tr id="Item + 2"><td><span class="txtTit">CAF&Eacute; 500G</span>
+      <span class="Rqtd"><strong>Qtde.:</strong>1,5</span><span class="RUN"><strong>UN: </strong>KG</span></td>
+      <td class="txtTit noWrap">Vl. Total<br><span class="valor">7,49</span></td></tr>
+  </table>
+  <div id="totalNota">
+    <div id="linhaTotal"><label>Qtd. total de itens:</label><span class="totalNumb">2</span></div>
+    <div id="linhaTotal"><label>Valor total R$:</label><span class="totalNumb">24,49</span></div>
+    <div id="linhaTotal"><label>Descontos R$:</label><span class="totalNumb">1,00</span></div>
+    <div id="linhaTotal" class="linhaShade"><label>Valor a pagar R$:</label><span class="totalNumb txtMax">23,49</span></div>
+    <div id="linhaForma"><label>Forma de pagamento:</label><span class="totalNumb txtTitR">Valor pago R$:</span></div>
+    <div id="linhaTotal"><label class="tx">Cartão de Crédito </label><span class="totalNumb">23,49</span></div>
+  </div>
+  <div id="infos"><ul><li><strong>Número: </strong>123<strong> Série: </strong>1<strong> Emissão: </strong>05/12/2026 18:30:00 - Via Consumidor</li></ul></div>
+</div></body></html>`;
+
+test("QR code da NFC-e do RJ é validado pela chave de acesso e pelo site da Sefaz", () => {
+  const key = fakeAccessKey();
+  assert.ok(validAccessKey(key));
+  const qr = parseNfceQr(`https://consultadfe.fazenda.rj.gov.br/consultaNFCe/QRCode?p=${key}|2|1|1|abc123`);
+  assert.equal(qr.accessKey, key);
+  assert.equal(qr.cnpj, "12345678000195");
+  assert.equal(qr.month, "2026-12");
+  assert.equal(qr.number, 123);
+  assert.ok(parseNfceQr(`http://www4.fazenda.rj.gov.br/consultaNFCe/QRCode?p=${key}|2|1|1|abc`));
+
+  const wrongDigit = key.slice(0, 43) + ((Number(key[43]) + 1) % 10);
+  assert.throws(() => parseNfceQr(`https://consultadfe.fazenda.rj.gov.br/x?p=${wrongDigit}|2|1|1|a`), /não é de uma nota fiscal/);
+  assert.throws(() => parseNfceQr(`https://www.nfce.fazenda.sp.gov.br/qrcode?p=${fakeAccessKey("35")}|2|1|1|a`), /Rio de Janeiro/);
+  assert.throws(() => parseNfceQr(`https://golpe.example.com/consultaNFCe?p=${key}|2|1|1|a`), /Sefaz do Rio de Janeiro/);
+  assert.throws(() => parseNfceQr(`https://consultadfe.fazenda.rj.gov.br/x?p=${fakeAccessKey("33", "55")}|2|1|1|a`), /consumidor/);
+  assert.throws(() => parseNfceQr("PIX 00020126"), /não é de uma nota fiscal/);
+});
+
+test("página da NFC-e é lida com valor a pagar, itens, pagamento e data", () => {
+  const qr = parseNfceQr(`https://consultadfe.fazenda.rj.gov.br/consultaNFCe/QRCode?p=${fakeAccessKey()}|2|1|1|a`);
+  const receipt = parseNfcePage(fakeNfcePage, qr);
+  assert.equal(receipt.store, "MERCADO EXEMPLO LTDA");
+  assert.equal(storeName(receipt.store, receipt.cnpj), "MERCADO EXEMPLO");
+  assert.equal(receipt.cents, 2349);
+  assert.equal(receipt.issuedAt, "2026-12-05");
+  assert.equal(receipt.payment, "credit");
+  assert.equal(receipt.paymentLabel, "Cartão de Crédito");
+  assert.deepEqual(receipt.items, [
+    { name: "ARROZ TIPO 1 5KG", quantity: 2, unit: "UN", cents: 1700 },
+    { name: "CAFÉ 500G", quantity: 1.5, unit: "KG", cents: 749 },
+  ]);
+
+  // Layout diferente: usa o texto da página como reserva.
+  const plain = parseNfcePage(
+    "<p>Valor a pagar R$: 1.010,00</p><p>Forma de pagamento: Valor pago R$:</p><p>Dinheiro 1.010,00</p><p>Emissão: 01/12/2026</p>",
+    qr,
+  );
+  assert.equal(plain.cents, 101000);
+  assert.equal(plain.payment, "cash");
+  assert.equal(plain.issuedAt, "2026-12-01");
+  assert.equal(storeName(plain.store, plain.cnpj), "Loja 12.345.678/0001-95");
+
+  // Página de bloqueio ou verificação: sem valor, não inventa dados.
+  assert.equal(parseNfcePage("<p>Seu endereço IP foi bloqueado</p>", qr), null);
+});
+
+test("nota lida fica ligada à compra, lembra a categoria da loja e sai junto ao excluir", async (t) => {
+  const { db, sqlite } = await ledger(t);
+  sqlite.exec("INSERT INTO credit_cards (name, due_day) VALUES ('Cartão', 10)");
+  const qr = parseNfceQr(`https://consultadfe.fazenda.rj.gov.br/consultaNFCe/QRCode?p=${fakeAccessKey()}|2|1|1|a`);
+  const receipt = { ...parseNfcePage(fakeNfcePage, qr), accessKey: qr.accessKey };
+  assert.equal(await findReceipt(db, qr.accessKey), null);
+  assert.equal(await storeCategory(db, qr.cnpj), null);
+
+  await savePurchase(
+    db,
+    { card_id: 1, purchase_date: "2024-12-05", firstDue: "2025-01-10", description: "Mercado", categoryId: 1, cents: 2000, installments: 1 },
+    { ...receipt, cents: 2000 },
+  );
+  const saved = await findReceipt(db, qr.accessKey);
+  assert.equal(saved.cents, 2000);
+  assert.equal(saved.items.length, 2);
+  assert.equal(saved.payment, "Cartão de Crédito");
+  assert.equal(await storeCategory(db, qr.cnpj), 1);
+  assert.equal(await storeCategory(db, qr.cnpj, true), null);
+
+  // O pagamento da fatura mostra os itens da nota da compra.
+  await processDue(db, "2025-01-10");
+  const [installment] = await listPendingCommitments(db, "2025-01-10");
+  await confirmCommitment(db, installment, 2000, "2025-01-10");
+  const [payment] = await listTransactions(db);
+  assert.equal((await receiptForEntry(db, payment.entry.id)).accessKey, qr.accessKey);
+  await removeTransaction(db, payment.entry.id);
+
+  await deletePurchase(db, saved.purchaseId);
+  assert.equal(await findReceipt(db, qr.accessKey), null);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM receipts").get().n, 0);
+  assert.equal(await storeCategory(db, qr.cnpj), 1);
+
+  // Backup leva as notas e as categorias por loja; backups da versão 5 continuam válidos.
+  const backup = await createBackup(db);
+  assert.equal(backup.version, 6);
+  assert.deepEqual(backup.tables.store_categories.map((row) => ({ ...row })), [{ cnpj: qr.cnpj, category_id: 1 }]);
+  const old = structuredClone(backup);
+  old.version = 5;
+  delete old.tables.receipts;
+  delete old.tables.store_categories;
+  const migrated = await readBackup(db, JSON.stringify(old));
+  assert.deepEqual(migrated.tables.receipts, []);
+  assert.deepEqual(migrated.tables.store_categories, []);
 });

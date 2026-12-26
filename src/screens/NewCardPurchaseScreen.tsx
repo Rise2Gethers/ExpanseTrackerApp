@@ -23,22 +23,33 @@ import {
   type Card,
 } from "../database/planning";
 import { displayDay, transactionDay } from "../utils/transactionDates";
+import { ReceiptBanner } from "../components/ReceiptBanner";
+import { storeCategory } from "../database/receipts";
+import { storeName } from "../utils/nfce";
 
 export function NewCardPurchaseScreen({
   route,
   navigation,
 }: NativeStackScreenProps<RootStackParams, "NewCardPurchase">) {
   const db = useSQLiteContext();
+  const receipt = route.params?.receipt;
   const [cards, setCards] = useState<Card[]>();
   const [cardId, setCardId] = useState(route.params?.id);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("");
+  const [description, setDescription] = useState(
+    receipt?.store ? storeName(receipt.store, receipt.cnpj) : "",
+  );
+  const [amount, setAmount] = useState(
+    receipt?.cents ? (receipt.cents / 100).toFixed(2).replace(".", ",") : "",
+  );
   const [count, setCount] = useState("1");
   const [categoryId, setCategoryId] = useState<number | null>(null);
-  const [purchaseDate, setPurchaseDate] = useState(() =>
-    transactionDay(new Date()),
-  );
+  const [purchaseDate, setPurchaseDate] = useState(() => {
+    const today = transactionDay(new Date());
+    return receipt?.issuedAt && receipt.issuedAt <= today
+      ? receipt.issuedAt
+      : today;
+  });
   const [monthOffset, setMonthOffset] = useState(0);
   const [recurring, setRecurring] = useState(false);
   const refresh = useCallback(async () => {
@@ -50,6 +61,12 @@ export function NewCardPurchaseScreen({
     ]);
     setCards(items);
     setCategories(options);
+    if (receipt) {
+      const remembered = await storeCategory(db, receipt.cnpj);
+      if (remembered !== null) {
+        setCategoryId((current) => current ?? remembered);
+      }
+    }
     setCardId((current) =>
       items.some(({ id }) => id === current)
         ? current
@@ -57,7 +74,7 @@ export function NewCardPurchaseScreen({
           ? items[0].id
           : undefined,
     );
-  }, [db]);
+  }, [db, receipt]);
   const { busy, submit } = usePlanningScreen(refresh);
   const card = cards?.find(({ id }) => id === cardId);
   const suggested = card ? suggestFirstDue(purchaseDate, card) : "";
@@ -106,15 +123,19 @@ export function NewCardPurchaseScreen({
       return;
     }
     void submit(async () => {
-      await savePurchase(db, {
-        card_id: card.id,
-        description: description.trim(),
-        purchase_date: purchaseDate,
-        cents,
-        installments,
-        firstDue: monthOffset ? firstDue : undefined,
-        categoryId,
-      });
+      await savePurchase(
+        db,
+        {
+          card_id: card.id,
+          description: description.trim(),
+          purchase_date: purchaseDate,
+          cents,
+          installments,
+          firstDue: monthOffset ? firstDue : undefined,
+          categoryId,
+        },
+        receipt && { ...receipt, cents },
+      );
       navigation.goBack();
     });
   }
@@ -124,6 +145,17 @@ export function NewCardPurchaseScreen({
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 18, gap: 14 }}
     >
+      {receipt && (
+        <ReceiptBanner
+          store={receipt.store}
+          paymentLabel={receipt.paymentLabel}
+          items={receipt.items}
+          switchLabel="Lançar como despesa na conta"
+          onSwitch={() =>
+            navigation.replace("NewEntryScreen", { type: "expense", receipt })
+          }
+        />
+      )}
       <PlanningCard title="Qual cartão você usou?">
         {cards?.length === 0 ? (
           <Button
@@ -163,17 +195,19 @@ export function NewCardPurchaseScreen({
             >
               Compra
             </Chip>
-            <Chip
-              icon="autorenew"
-              selected={recurring}
-              disabled={busy}
-              onPress={() => {
-                setRecurring(true);
-                setMonthOffset(0);
-              }}
-            >
-              Assinatura mensal
-            </Chip>
+            {!receipt && (
+              <Chip
+                icon="autorenew"
+                selected={recurring}
+                disabled={busy}
+                onPress={() => {
+                  setRecurring(true);
+                  setMonthOffset(0);
+                }}
+              >
+                Assinatura mensal
+              </Chip>
+            )}
           </View>
           <TextInput
             mode="outlined"

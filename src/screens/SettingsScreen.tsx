@@ -11,6 +11,7 @@ import {
 } from "../database/backup";
 import { refreshReminders } from "../notifications/reminders";
 import { resetPlanningSql } from "../database/planning";
+import { resetReceiptsSql } from "../database/receipts";
 import { seedNativeCategories } from "../database/initializeDatabase";
 import appConfig from "../../app.json";
 import React, { useRef, useState } from "react";
@@ -171,6 +172,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
       await database.withExclusiveTransactionAsync(async (transaction) => {
         await transaction.execAsync(`
           ${resetPlanningSql}
+          ${resetReceiptsSql}
           DELETE FROM transfers;
           DELETE FROM entries;
           DELETE FROM accounts;

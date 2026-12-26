@@ -25,6 +25,14 @@
       "expo-sqlite",
       "expo-notifications",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Permita o acesso à câmera para ler o QR code das notas fiscais.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",

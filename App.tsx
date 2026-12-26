@@ -37,6 +37,8 @@ import { FinancialPlanScreen } from "./src/screens/FinancialPlanScreen";
 import { ImportCsvScreen } from "./src/screens/ImportCsvScreen";
 import { AccountsScreen } from "./src/screens/AccountsScreen";
 import { InsightsScreen } from "./src/screens/InsightsScreen";
+import { ScanReceiptScreen } from "./src/screens/ScanReceiptScreen";
+import type { ReceiptDraft } from "./src/database/receipts";
 import { FixedPlansScreen } from "./src/screens/FixedPlansScreen";
 import { CreditCardsScreen } from "./src/screens/CreditCardsScreen";
 import { CardInvoiceScreen } from "./src/screens/CardInvoiceScreen";
@@ -73,11 +75,12 @@ export type RootStackParams = {
   CreditCards: undefined;
   ManageCards: undefined;
   CardPurchases: { id: number; purchaseId: number };
-  NewCardPurchase: { id?: number } | undefined;
+  NewCardPurchase: { id?: number; receipt?: ReceiptDraft } | undefined;
+  ScanReceipt: undefined;
   Insights: undefined;
   TransactionDetails: { id: number };
   EntryTypePicker: undefined;
-  NewEntryScreen: { type: "income" | "expense" };
+  NewEntryScreen: { type: "income" | "expense"; receipt?: ReceiptDraft };
   ManageCategories: undefined;
 };
 
@@ -131,6 +134,13 @@ function EntryTypePicker({
           onPress={() => navigation.replace("NewCardPurchase")}
         >
           Compra no cartão
+        </Button>
+        <Button
+          mode="contained-tonal"
+          icon="qrcode-scan"
+          onPress={() => navigation.replace("ScanReceipt")}
+        >
+          Escanear nota fiscal
         </Button>
       </Surface>
     </View>
@@ -398,6 +408,11 @@ function AppContent() {
             name="Insights"
             component={InsightsScreen}
             options={{ title: "Visão geral" }}
+          />
+          <Stack.Screen
+            name="ScanReceipt"
+            component={ScanReceiptScreen}
+            options={{ title: "Escanear nota fiscal" }}
           />
           <Stack.Screen
             name="TransactionDetails"
