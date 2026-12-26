@@ -12,6 +12,7 @@ import {
 import { refreshReminders } from "../notifications/reminders";
 import { resetPlanningSql } from "../database/planning";
 import { resetReceiptsSql } from "../database/receipts";
+import { resetStatementsSql } from "../database/statements";
 import { seedNativeCategories } from "../database/initializeDatabase";
 import appConfig from "../../app.json";
 import React, { useRef, useState } from "react";
@@ -173,6 +174,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
         await transaction.execAsync(`
           ${resetPlanningSql}
           ${resetReceiptsSql}
+          ${resetStatementsSql}
           DELETE FROM transfers;
           DELETE FROM entries;
           DELETE FROM accounts;

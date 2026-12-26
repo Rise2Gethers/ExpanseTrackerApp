@@ -29,6 +29,7 @@ let listTransactions,
   editManualTransaction;
 let matchesRange;
 let summarizeInsights, previousRange, periodRange, loadRange;
+let parseOfx, decodeText, planStatement, importStatement, setOwnAccount;
 let parseNfceQr, parseNfcePage, validAccessKey, storeName, findReceipt, storeCategory, receiptForEntry;
 let listAccounts, saveAccount, transferBetweenAccounts, deleteAccount;
 let listCategoryBudgets, saveCategoryBudget, listSavingsGoals, saveSavingsGoal;
@@ -84,6 +85,9 @@ try {
   ({ summarizeInsights, previousRange, periodRange, loadRange } = require("../src/utils/insights.ts"));
   ({ parseNfceQr, parseNfcePage, validAccessKey, storeName } = require("../src/utils/nfce.ts"));
   ({ findReceipt, storeCategory, receiptForEntry } = require("../src/database/receipts.ts"));
+  ({ parseOfx } = require("../src/utils/ofx.ts"));
+  ({ decodeText } = require("../src/utils/decodeText.ts"));
+  ({ planStatement, importStatement, setOwnAccount } = require("../src/database/statements.ts"));
 } finally {
   Module._load = nativeLoader;
   if (originalTsLoader) require.extensions[".ts"] = originalTsLoader;
@@ -406,7 +410,7 @@ test("backup restaura o saldo, lançamentos e cartões e reverte uma restauraç�
   await assert.rejects(restoreBackup(db, invalid));
   assert.equal(balance(), 42.5);
   assert.equal((await listTransactions(db)).length, 1);
-  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 7 })));
+  await assert.rejects(readBackup(db, JSON.stringify({ ...backup, version: 8 })));
 });
 
 test("CSV preserva acentos, valores e aspas e protege descrições tratadas como fórmulas", async (t) => {
@@ -865,7 +869,7 @@ test("nota lida fica ligada à compra, lembra a categoria da loja e sai junto ao
 
   // Backup leva as notas e as categorias por loja; backups da versão 5 continuam válidos.
   const backup = await createBackup(db);
-  assert.equal(backup.version, 6);
+  assert.equal(backup.version, 7);
   assert.deepEqual(backup.tables.store_categories.map((row) => ({ ...row })), [{ cnpj: qr.cnpj, category_id: 1 }]);
   const old = structuredClone(backup);
   old.version = 5;
@@ -874,4 +878,113 @@ test("nota lida fica ligada à compra, lembra a categoria da loja e sai junto ao
   const migrated = await readBackup(db, JSON.stringify(old));
   assert.deepEqual(migrated.tables.receipts, []);
   assert.deepEqual(migrated.tables.store_categories, []);
+});
+
+function fakeOfx(items, { closed = true, account = "12345-6" } = {}) {
+  const tag = (name, value) => `<${name}>${value}${closed ? `</${name}>` : ""}`;
+  return [
+    "OFXHEADER:100", "", "<OFX>", tag("ORG", "BANCO EXEMPLO"), "<STMTRS>", tag("CURDEF", "BRL"),
+    tag("BANKID", "0999"), tag("ACCTID", account), "<BANKTRANLIST>",
+    tag("DTSTART", "20240301000000[-3:BRT]"), tag("DTEND", "20240331000000[-3:BRT]"),
+    ...items.flatMap(([id, date, amount, memo]) => [
+      "<STMTTRN>", tag("TRNTYPE", "OTHER"), tag("DTPOSTED", `${date}000000[-3:BRT]`),
+      tag("TRNAMT", amount), tag("FITID", id), tag("MEMO", memo), "</STMTTRN>",
+    ]),
+    "</BANKTRANLIST>", "<LEDGERBAL>", tag("BALAMT", "1200.00"), tag("DTASOF", "20240331"), "</LEDGERBAL>",
+    "</STMTRS>", "</OFX>",
+  ].join("\r\n");
+}
+
+test("OFX é lido com e sem tags fechadas, sem guardar CPF nem dados bancários", () => {
+  const items = [
+    ["a1", "20240305", "-50.10", "Compra no débito - PADARIA EXEMPLO"],
+    ["a2", "20240306", "1400.00", "Transferência recebida pelo Pix - FULANO DE TAL - •••.111.222-•• - BANCO X (0001) Agência: 1 Conta: 999-9"],
+    ["a3", "20240307", "-1.234,56", "Pagamento de boleto efetuado - LUZ &amp; FORCA SA"],
+    ["a3", "20240307", "-10.00", "Transferência enviada pelo Pix - 11.222.333 FULANO DE TAL - 11.222.333/0001-81 - BANCO X"],
+    ["a4", "20240230", "-10.00", "Data inexistente"],
+  ];
+  const statement = parseOfx(fakeOfx(items));
+  assert.deepEqual(parseOfx(fakeOfx(items, { closed: false })), statement);
+  assert.equal(statement.bank, "BANCO EXEMPLO");
+  assert.equal(statement.invalid, 1);
+  assert.deepEqual(statement.balance, { cents: 120000, day: "2024-03-31" });
+  assert.deepEqual(
+    statement.entries.map(({ day, cents, kind, name }) => [day, cents, kind, name]),
+    [
+      ["2024-03-05", -5010, "purchase", "PADARIA EXEMPLO"],
+      ["2024-03-06", 140000, "pix", "FULANO DE TAL"],
+      ["2024-03-07", -123456, "boleto", "LUZ & FORCA SA"],
+      ["2024-03-07", -1000, "pix", "FULANO DE TAL"],
+    ],
+  );
+  assert.equal(statement.entries[3].cnpj, "11222333000181");
+  // Código repetido pelo banco no mesmo arquivo não faz um lançamento sumir.
+  assert.equal(new Set(statement.entries.map((e) => e.importKey)).size, 4);
+  assert.throws(() => parseOfx("Data;Valor"), /não é um extrato em OFX/);
+  assert.throws(() => parseOfx("<OFX><CCSTMTRS></CCSTMTRS></OFX>"), /fatura de cartão/);
+});
+
+test("arquivo em UTF-8 ou Windows-1252 mantém os acentos", () => {
+  const text = "Aplicação • café – R$ 1,00";
+  assert.equal(decodeText(new Uint8Array(Buffer.from(text, "utf8"))), text);
+  assert.equal(decodeText(new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x20, 0x96])), "café –");
+});
+
+test("extrato sinaliza o que já está no app e não entra duas vezes", async (t) => {
+  const { db, sqlite, balance } = await ledger(t);
+  await saveAccount(db, "Banco");
+  sqlite.exec(`
+    INSERT INTO credit_cards (name, due_day) VALUES ('Cartão', 10);
+    INSERT INTO fixed_plans (description, category_name, cents, day, next_date) VALUES ('Escola', 'Salário', 150050, 8, '2024-03-08');
+  `);
+  // Compra já lançada à mão, com outra descrição, um dia antes.
+  await importCsvTransactions(db, 1, parseTransactionsCsv("Data;Descrição;Valor\n04/03/2024;Pão;-6,20").entries);
+  const items = [
+    ["1", "20240305", "-6.20", "Compra no débito - PADARIA MODELO"],
+    ["2", "20240306", "-6.20", "Compra no débito - PADARIA MODELO"],
+    ["3", "20240308", "1500.50", "Transferência recebida pelo Pix - COLEGIO - 1 - BANCO"],
+    ["4", "20240309", "-300.10", "Pagamento de fatura"],
+    ["5", "20240310", "-1000.00", "Aplicação RDB"],
+    ["6", "20240311", "-800.40", "Pagamento de boleto efetuado - BANCO EXEMPLO S.A."],
+    ["7", "20240312", "-200.30", "Pagamento de boleto efetuado - ENEL"],
+    ["8", "20240313", "-75.00", "Transferência enviada pelo Pix - Fulano de Tal - 1 - BANCO"],
+    ["9", "20240314", "400.00", "Transferência recebida pelo Pix - FULANO DE TAL - 1 - BANCO"],
+  ];
+  const { entries } = parseOfx(fakeOfx(items));
+  await setOwnAccount(db, "Fulano de Tal", true);
+  const plan = await planStatement(db, 2, entries, "2024-03-15");
+  assert.deepEqual(plan.rows.map((row) => row.selected), [false, true, false, false, false, false, true, false, false]);
+  assert.match(plan.rows[0].warning, /Pão/);
+  assert.match(plan.rows[2].warning, /Escola/);
+  assert.deepEqual(plan.rows.map((row) => row.own), [false, false, false, false, false, false, false, true, true]);
+  const nameOf = (id) => sqlite.prepare("SELECT name FROM categories WHERE id = ?").get(id)?.name;
+  assert.equal(nameOf(plan.rows[1].categoryId), "Alimentação");
+  assert.equal(nameOf(plan.rows[6].categoryId), "Contas");
+
+  const chosen = plan.rows.filter((row) => row.selected).map((row) => ({ ...row, categoryId: 2 }));
+  assert.equal(await importStatement(db, 2, chosen), 2);
+  assert.equal(balance(), -212.7);
+  assert.equal((await listAccounts(db))[1].balance, -206.5);
+  assert.equal(await importStatement(db, 2, chosen), 0);
+
+  // Reimportar pula o que entrou, mantém o resto e usa a categoria aprendida.
+  const again = await planStatement(db, 2, parseOfx(fakeOfx([...items, ["10", "20240320", "-9.00", "Compra no débito - PADARIA MODELO"]])).entries, "2024-03-20");
+  assert.equal(again.imported, 2);
+  assert.equal(again.rows.length, 8);
+  assert.equal(again.rows.at(-1).categoryId, 2);
+  // Outra conta com o mesmo código do banco não é confundida.
+  assert.equal((await planStatement(db, 2, parseOfx(fakeOfx(items, { account: "777-0" })).entries, "2024-03-15")).imported, 0);
+
+  const backup = await createBackup(db);
+  assert.equal(backup.tables.statement_entries.length, 2);
+  const old = structuredClone(backup);
+  old.version = 6;
+  delete old.tables.statement_entries;
+  delete old.tables.statement_rules;
+  assert.deepEqual((await readBackup(db, JSON.stringify(old))).tables.statement_rules, []);
+
+  // Excluir o lançamento libera a importação dele de novo.
+  const removed = (await listTransactions(db)).find((row) => row.entry.description === "ENEL");
+  await removeTransaction(db, removed.entry.id);
+  assert.equal((await planStatement(db, 2, entries, "2024-03-15")).imported, 1);
 });

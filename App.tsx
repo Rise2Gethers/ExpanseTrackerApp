@@ -35,6 +35,7 @@ import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 import { lightTheme, darkTheme } from "./src/theme";
 import { FinancialPlanScreen } from "./src/screens/FinancialPlanScreen";
 import { ImportCsvScreen } from "./src/screens/ImportCsvScreen";
+import { ImportStatementScreen } from "./src/screens/ImportStatementScreen";
 import { AccountsScreen } from "./src/screens/AccountsScreen";
 import { InsightsScreen } from "./src/screens/InsightsScreen";
 import { ScanReceiptScreen } from "./src/screens/ScanReceiptScreen";
@@ -67,6 +68,7 @@ export type RootStackParams = {
   Settings: undefined;
   Accounts: undefined;
   ImportCsv: undefined;
+  ImportStatement: undefined;
   Notifications: undefined;
   Tools: undefined;
   FinancialPlan: undefined;
@@ -333,6 +335,11 @@ function AppContent() {
             name="FinancialPlan"
             component={FinancialPlanScreen}
             options={{ title: "Limites e metas" }}
+          />
+          <Stack.Screen
+            name="ImportStatement"
+            component={ImportStatementScreen}
+            options={{ title: "Importar extrato" }}
           />
           <Stack.Screen
             name="ImportCsv"

@@ -21,12 +21,14 @@ const tables = [
   "savings_goals",
   "receipts",
   "store_categories",
+  "statement_entries",
+  "statement_rules",
 ] as const;
 const format = "expanse-tracker-backup";
 type Row = Record<string, string | number | null>;
 type Backup = {
   format: typeof format;
-  version: 6;
+  version: 7;
   createdAt: string;
   tables: Record<(typeof tables)[number], Row[]>;
 };
@@ -35,7 +37,7 @@ type Column = { name: string; type: string; pk: number; notnull: number };
 export async function createBackup(database: SQLiteDatabase) {
   const backup: Backup = {
     format,
-    version: 6,
+    version: 7,
     createdAt: new Date().toISOString(),
     tables: {} as Backup["tables"],
   };
@@ -72,7 +74,7 @@ export async function readBackup(
   }
   if (
     backup?.format !== format ||
-    ![1, 2, 3, 4, 5, 6].includes(backup.version) ||
+    ![1, 2, 3, 4, 5, 6, 7].includes(backup.version) ||
     typeof backup.createdAt !== "string" ||
     !Number.isFinite(Date.parse(backup.createdAt))
   ) {
@@ -136,6 +138,16 @@ export async function readBackup(
     backup.tables.receipts = [];
     backup.tables.store_categories = [];
     backup.version = 6;
+  }
+  // A versão 7 inclui os extratos bancários importados.
+  if (
+    backup.version === 6 &&
+    backup.tables &&
+    typeof backup.tables === "object"
+  ) {
+    backup.tables.statement_entries = [];
+    backup.tables.statement_rules = [];
+    backup.version = 7;
   }
   for (const table of tables) {
     const columns = await database.getAllAsync<Column>(
