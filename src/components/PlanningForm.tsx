@@ -101,7 +101,7 @@ export function CategoryChoices({
         ))}
       </View>
       {!categories.length && !allowEmpty && (
-        <Text>Crie uma categoria em Ferramentas → Gerenciar categorias.</Text>
+        <Text>Crie uma categoria em Mais → Gerenciar categorias.</Text>
       )}
     </View>
   );

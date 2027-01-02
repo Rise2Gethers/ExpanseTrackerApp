@@ -1,7 +1,7 @@
 import React from "react";
 import { View, StyleSheet } from "react-native";
 import CurrencyInput from "react-native-currency-input";
-import { useTheme } from "react-native-paper";
+import { fonts, radius, useAppTheme } from "../theme";
 
 interface InputAmountProps {
   value: number | null;
@@ -9,10 +9,18 @@ interface InputAmountProps {
 }
 
 export const InputAmount = ({ value, onChangeValue }: InputAmountProps) => {
-  const theme = useTheme();
+  const theme = useAppTheme();
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.surface }]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.colors.surface,
+          borderColor: theme.colors.outlineVariant,
+        },
+      ]}
+    >
       <CurrencyInput
         value={value === 0 ? null : value}
         onChangeValue={(nextValue) => onChangeValue(nextValue ?? 0)}
@@ -34,18 +42,14 @@ const styles = StyleSheet.create({
     width: "100%",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 35,
-    borderRadius: 24,
-    marginVertical: 20,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 4,
+    paddingVertical: 20,
+    borderRadius: radius.large,
+    borderWidth: 1,
+    marginBottom: 16,
   },
   amountText: {
     fontSize: 42,
-    fontWeight: "bold",
+    fontFamily: fonts.bold,
     textAlign: "center",
   },
 });

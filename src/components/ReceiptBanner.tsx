@@ -55,7 +55,7 @@ export function ReceiptBanner({
   return (
     <Surface
       elevation={1}
-      style={{ borderRadius: 14, padding: 14, gap: 8, marginTop: 12 }}
+      style={{ borderRadius: 16, padding: 12, gap: 8, marginTop: 12 }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Icon source="receipt-text-outline" size={22} color={colors.primary} />

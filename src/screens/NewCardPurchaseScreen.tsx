@@ -143,7 +143,7 @@ export function NewCardPurchaseScreen({
   return (
     <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ padding: 18, gap: 14 }}
+      contentContainerStyle={{ padding: 16, gap: 12 }}
     >
       {receipt && (
         <ReceiptBanner

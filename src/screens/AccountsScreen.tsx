@@ -1,22 +1,18 @@
 import { FormDialog, FormDialogActions } from "../components/KeyboardForm";
 import { useCallback, useRef, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
-import {
-  ActivityIndicator,
-  Button,
-  List,
-  Text,
-  TextInput,
-  useTheme,
-} from "react-native-paper";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Button, Text, TextInput } from "react-native-paper";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSQLiteContext } from "expo-sqlite";
 import { AccountField } from "../components/AccountField";
+import { ItemCard } from "../components/ItemCard";
+import { radius, useAppTheme } from "../theme";
 import { MoneyField, parseCents } from "../components/PlanningForm";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParams } from "../../App";
 import {
   deleteAccount,
+  primaryAccountId,
   listAccounts,
   saveAccount,
   transferBetweenAccounts,
@@ -29,7 +25,7 @@ export function AccountsScreen({
   navigation,
 }: NativeStackScreenProps<RootStackParams, "Accounts">) {
   const db = useSQLiteContext();
-  const theme = useTheme();
+  const { colors } = useAppTheme();
   const [accounts, setAccounts] = useState<Account[]>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [draft, setDraft] = useState<{ id?: number; name: string }>();
@@ -78,6 +74,21 @@ export function AccountsScreen({
     }
   }
 
+  function confirmDelete(id: number, name: string) {
+    Alert.alert(
+      "Excluir conta?",
+      `"${name}" será removida. Só é possível excluir contas sem lançamentos.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Excluir",
+          style: "destructive",
+          onPress: () => void submit(() => deleteAccount(db, id)),
+        },
+      ],
+    );
+  }
+
   return (
     <>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
@@ -87,43 +98,35 @@ export function AccountsScreen({
           <ActivityIndicator />
         ) : (
           <>
-            <Text variant="labelLarge">Saldo total</Text>
-            <Text variant="headlineMedium">
-              {formatCurrency(
-                accounts.reduce((total, account) => total + account.balance, 0),
-              )}
-            </Text>
-            {accounts.map(({ id, name, balance }) => (
-              <List.Item
-                key={id}
-                title={name}
-                description={id === 1 ? "Conta padrão" : undefined}
-                left={(props) => (
-                  <List.Icon
-                    {...props}
-                    icon={id === 1 ? "wallet-outline" : "bank-outline"}
-                  />
+            <View style={[styles.total, { backgroundColor: colors.brand }]}>
+              <Text variant="labelLarge" style={{ color: colors.onBrandMuted }}>
+                Saldo total
+              </Text>
+              <Text
+                variant="headlineLarge"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{ color: colors.onBrand }}
+              >
+                {formatCurrency(
+                  accounts.reduce((total, { balance }) => total + balance, 0),
                 )}
-                right={() => (
-                  <Text style={{ alignSelf: "center" }}>
-                    {formatCurrency(balance)}
-                  </Text>
-                )}
-                onPress={() => setDraft({ id, name })}
-              />
-            ))}
-            <View style={{ gap: 8 }}>
+              </Text>
+            </View>
+            <View style={styles.buttons}>
               <Button
                 icon="plus"
                 mode="outlined"
+                style={styles.button}
                 onPress={() => setDraft({ name: "" })}
               >
-                Adicionar conta
+                Nova conta
               </Button>
               {accounts.length > 1 && (
                 <Button
                   icon="swap-horizontal"
                   mode="contained"
+                  style={styles.button}
                   onPress={() =>
                     setTransfer({
                       from: accounts[0].id,
@@ -136,6 +139,43 @@ export function AccountsScreen({
                 </Button>
               )}
             </View>
+            {accounts.map(({ id, name, balance }) => (
+              <ItemCard
+                key={id}
+                icon={
+                  id === primaryAccountId ? "wallet-outline" : "bank-outline"
+                }
+                title={name}
+                details={id === primaryAccountId ? ["Conta padrão"] : []}
+                amount={formatCurrency(balance)}
+                actions={[
+                  {
+                    label: "Renomear",
+                    disabled: busy,
+                    onPress: () => setDraft({ id, name }),
+                  },
+                  {
+                    label: "Saldo inicial",
+                    disabled: busy,
+                    onPress: () =>
+                      navigation.navigate("OpeningBalance", {
+                        accountId: id,
+                        accountName: name,
+                      }),
+                  },
+                  ...(id === primaryAccountId
+                    ? []
+                    : [
+                        {
+                          label: "Excluir",
+                          danger: true,
+                          disabled: busy,
+                          onPress: () => confirmDelete(id, name),
+                        },
+                      ]),
+                ]}
+              />
+            ))}
           </>
         )}
       </ScrollView>
@@ -157,46 +197,6 @@ export function AccountsScreen({
         />
 
         <FormDialogActions>
-          {draft?.id !== undefined && (
-            <Button
-              disabled={busy}
-              onPress={() => {
-                const { id, name } = draft;
-                if (id === undefined) return;
-                setDraft(undefined);
-                navigation.navigate("OpeningBalance", {
-                  accountId: id,
-                  accountName: name,
-                });
-              }}
-            >
-              Saldo inicial
-            </Button>
-          )}
-          {draft?.id !== undefined && draft.id !== 1 && (
-            <Button
-              disabled={busy}
-              textColor={theme.colors.error}
-              onPress={() => {
-                const { id, name } = draft;
-                if (id === undefined) return;
-                Alert.alert(
-                  "Excluir conta?",
-                  `"${name}" será removida. Só é possível excluir contas sem lançamentos.`,
-                  [
-                    { text: "Cancelar", style: "cancel" },
-                    {
-                      text: "Excluir",
-                      style: "destructive",
-                      onPress: () => void submit(() => deleteAccount(db, id)),
-                    },
-                  ],
-                );
-              }}
-            >
-              Excluir
-            </Button>
-          )}
           <Button disabled={busy} onPress={() => setDraft(undefined)}>
             Cancelar
           </Button>
@@ -274,3 +274,9 @@ export function AccountsScreen({
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  total: { padding: 18, borderRadius: radius.large, gap: 2 },
+  buttons: { flexDirection: "row", gap: 8 },
+  button: { flex: 1 },
+});

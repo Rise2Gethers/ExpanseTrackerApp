@@ -4,14 +4,13 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import {
-  Button,
-  Icon,
-  PaperProvider,
-  Surface,
-  Text,
-  useTheme,
-} from "react-native-paper";
+import { Button, Icon, PaperProvider, Surface, Text } from "react-native-paper";
+import { useFonts } from "expo-font";
+import * as SplashScreen from "expo-splash-screen";
+import { Figtree_400Regular } from "@expo-google-fonts/figtree/400Regular";
+import { Figtree_500Medium } from "@expo-google-fonts/figtree/500Medium";
+import { Figtree_600SemiBold } from "@expo-google-fonts/figtree/600SemiBold";
+import { Figtree_700Bold } from "@expo-google-fonts/figtree/700Bold";
 import {
   DarkTheme,
   DefaultTheme,
@@ -32,7 +31,7 @@ import {
 } from "@react-navigation/native-stack";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 
-import { lightTheme, darkTheme } from "./src/theme";
+import { darkTheme, fonts, lightTheme, radius, useAppTheme } from "./src/theme";
 import { FinancialPlanScreen } from "./src/screens/FinancialPlanScreen";
 import { ImportCsvScreen } from "./src/screens/ImportCsvScreen";
 import { ImportStatementScreen } from "./src/screens/ImportStatementScreen";
@@ -70,11 +69,9 @@ export type RootStackParams = {
   ImportCsv: undefined;
   ImportStatement: undefined;
   Notifications: undefined;
-  Tools: undefined;
   FinancialPlan: undefined;
   OpeningBalance: { accountId: number; accountName: string } | undefined;
   FixedPlans: undefined;
-  CreditCards: undefined;
   ManageCards: undefined;
   CardPurchases: { id: number; purchaseId: number };
   NewCardPurchase: { id?: number; receipt?: ReceiptDraft } | undefined;
@@ -87,8 +84,10 @@ export type RootStackParams = {
 };
 
 export type MainTabParams = {
-  History: undefined;
   Dashboard: undefined;
+  History: undefined;
+  CreditCards: undefined;
+  Tools: undefined;
 };
 
 const Tabs = createBottomTabNavigator<MainTabParams>();
@@ -96,7 +95,7 @@ const Tabs = createBottomTabNavigator<MainTabParams>();
 function EntryTypePicker({
   navigation,
 }: NativeStackScreenProps<RootStackParams, "EntryTypePicker">) {
-  const theme = useTheme();
+  const theme = useAppTheme();
   const { bottom } = useSafeAreaInsets();
 
   return (
@@ -111,8 +110,8 @@ function EntryTypePicker({
         <Button
           mode="contained"
           icon="arrow-down"
-          buttonColor="#17663D"
-          textColor="#FFFFFF"
+          buttonColor={theme.colors.income}
+          textColor={theme.colors.onIncome}
           onPress={() =>
             navigation.replace("NewEntryScreen", { type: "income" })
           }
@@ -122,8 +121,6 @@ function EntryTypePicker({
         <Button
           mode="contained"
           icon="arrow-up"
-          buttonColor={theme.colors.errorContainer}
-          textColor={theme.colors.onErrorContainer}
           onPress={() =>
             navigation.replace("NewEntryScreen", { type: "expense" })
           }
@@ -157,17 +154,18 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  moduleShortcut: {
+  tab: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
     gap: 2,
   },
   launchButton: {
-    width: 56,
-    height: 46,
-    borderRadius: 23,
+    width: 52,
+    height: 48,
+    marginHorizontal: 6,
+    borderRadius: radius.large,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -180,28 +178,53 @@ const styles = StyleSheet.create({
   picker: {
     padding: 8,
     gap: 8,
-    borderRadius: 18,
+    borderRadius: radius.large,
   },
 });
 
-function ModuleShortcut({
-  icon,
-  title,
+const tabItems: Record<
+  keyof MainTabParams,
+  { title: string; icon: string; activeIcon: string }
+> = {
+  Dashboard: {
+    title: "Início",
+    icon: "home-variant-outline",
+    activeIcon: "home-variant",
+  },
+  History: { title: "Histórico", icon: "history", activeIcon: "history" },
+  CreditCards: {
+    title: "Cartões",
+    icon: "credit-card-outline",
+    activeIcon: "credit-card",
+  },
+  Tools: {
+    title: "Mais",
+    icon: "dots-horizontal",
+    activeIcon: "dots-horizontal",
+  },
+};
+
+function TabButton({
+  name,
+  active,
   onPress,
 }: {
-  icon: string;
-  title: string;
+  name: keyof MainTabParams;
+  active: boolean;
   onPress: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors } = useAppTheme();
+  const { title, icon, activeIcon } = tabItems[name];
+  const color = active ? colors.primary : colors.onSurfaceVariant;
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
       onPress={onPress}
-      style={styles.moduleShortcut}
+      style={styles.tab}
     >
-      <Icon source={icon} color={colors.primary} size={24} />
-      <Text variant="labelSmall" style={{ color: colors.onSurface }}>
+      <Icon source={active ? activeIcon : icon} color={color} size={24} />
+      <Text variant="labelSmall" numberOfLines={1} style={{ color }}>
         {title}
       </Text>
     </Pressable>
@@ -211,7 +234,7 @@ function ModuleShortcut({
 function MainTabs({
   navigation,
 }: NativeStackScreenProps<RootStackParams, "MainTabs">) {
-  const theme = useTheme();
+  const theme = useAppTheme();
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
 
@@ -219,47 +242,47 @@ function MainTabs({
     <Tabs.Navigator
       initialRouteName="Dashboard"
       backBehavior="initialRoute"
-      tabBar={({ state }) => (
-        <View
-          style={[
-            styles.launchBar,
-            {
-              paddingBottom: bottom + 8,
-              backgroundColor: theme.colors.surface,
-              borderTopColor: theme.colors.outlineVariant,
-            },
-          ]}
-        >
-          {state.routes[state.index].name === "Dashboard" && (
-            <ModuleShortcut
-              icon="credit-card-outline"
-              title="Cartões"
-              onPress={() => navigation.navigate("CreditCards")}
-            />
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Novo lançamento"
-            onPress={() => navigation.navigate("EntryTypePicker")}
-            style={({ pressed }) => [
-              styles.launchButton,
+      tabBar={({ state, navigation: tabs }) => {
+        const tab = (name: keyof MainTabParams) => (
+          <TabButton
+            key={name}
+            name={name}
+            active={state.routes[state.index].name === name}
+            onPress={() => tabs.navigate(name)}
+          />
+        );
+        return (
+          <View
+            style={[
+              styles.launchBar,
               {
-                backgroundColor: theme.colors.primary,
-                opacity: pressed ? 0.8 : 1,
+                paddingBottom: bottom + 8,
+                backgroundColor: theme.colors.surface,
+                borderTopColor: theme.colors.outlineVariant,
               },
             ]}
           >
-            <Icon source="plus" color={theme.colors.onPrimary} size={28} />
-          </Pressable>
-          {state.routes[state.index].name === "Dashboard" && (
-            <ModuleShortcut
-              icon="calendar-sync-outline"
-              title="Fixos"
-              onPress={() => navigation.navigate("FixedPlans")}
-            />
-          )}
-        </View>
-      )}
+            {tab("Dashboard")}
+            {tab("History")}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Novo lançamento"
+              onPress={() => navigation.navigate("EntryTypePicker")}
+              style={({ pressed }) => [
+                styles.launchButton,
+                {
+                  backgroundColor: theme.colors.brand,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Icon source="plus" color={theme.colors.onBrand} size={28} />
+            </Pressable>
+            {tab("CreditCards")}
+            {tab("Tools")}
+          </View>
+        );
+      }}
       screenOptions={{
         headerShown: false,
         animation: "shift",
@@ -281,15 +304,28 @@ function MainTabs({
         }),
       }}
     >
+      <Tabs.Screen name="Dashboard" component={HomeScreen} />
       <Tabs.Screen
         name="History"
         component={HistoryScreen}
         options={{ lazy: false }}
       />
-      <Tabs.Screen name="Dashboard" component={HomeScreen} />
+      <Tabs.Screen name="CreditCards" component={CardInvoiceScreen} />
+      <Tabs.Screen name="Tools" component={ToolsScreen} />
     </Tabs.Navigator>
   );
 }
+
+const navigationFont = (fontFamily: string) => ({
+  fontFamily,
+  fontWeight: "normal" as const,
+});
+const navigationFonts = {
+  regular: navigationFont(fonts.regular),
+  medium: navigationFont(fonts.bold),
+  bold: navigationFont(fonts.bold),
+  heavy: navigationFont(fonts.bold),
+};
 
 function AppContent() {
   const db = useSQLiteContext();
@@ -313,14 +349,18 @@ function AppContent() {
           colors: {
             ...navigationTheme.colors,
             background: theme.colors.background,
-            card: theme.colors.surface,
+            card: theme.colors.background,
             text: theme.colors.onSurface,
             primary: theme.colors.primary,
             border: theme.colors.outlineVariant,
           },
+          fonts: navigationFonts,
         }}
       >
-        <Stack.Navigator initialRouteName="MainTabs">
+        <Stack.Navigator
+          initialRouteName="MainTabs"
+          screenOptions={{ headerShadowVisible: false }}
+        >
           <Stack.Screen
             name="MainTabs"
             component={MainTabs}
@@ -377,19 +417,9 @@ function AppContent() {
             })}
           />
           <Stack.Screen
-            name="Tools"
-            component={ToolsScreen}
-            options={{ title: "Ferramentas" }}
-          />
-          <Stack.Screen
             name="FixedPlans"
             component={FixedPlansScreen}
             options={{ title: "Valores fixos" }}
-          />
-          <Stack.Screen
-            name="CreditCards"
-            component={CardInvoiceScreen}
-            options={{ title: "Cartões de crédito" }}
           />
           <Stack.Screen
             name="ManageCards"
@@ -438,7 +468,22 @@ function AppContent() {
   );
 }
 
+// Mantém a abertura na tela até a fonte carregar.
+void SplashScreen.preventAutoHideAsync();
+
 export default function App() {
+  const [loaded, error] = useFonts({
+    Figtree_400Regular,
+    Figtree_500Medium,
+    Figtree_600SemiBold,
+    Figtree_700Bold,
+  });
+  const ready = loaded || !!error;
+  useEffect(() => {
+    if (ready) SplashScreen.hide();
+  }, [ready]);
+  if (!ready) return null;
+
   return (
     <SafeAreaProvider>
       <PreferencesProvider>

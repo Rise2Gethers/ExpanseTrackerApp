@@ -279,6 +279,6 @@ export function TransactionDetailsScreen({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 20 },
-  card: { padding: 20, gap: 10, borderRadius: 18 },
+  content: { padding: 16 },
+  card: { padding: 16, gap: 10, borderRadius: 16 },
 });

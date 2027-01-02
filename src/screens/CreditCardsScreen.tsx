@@ -1,7 +1,7 @@
 import { KeyboardFormScroll } from "../components/KeyboardForm";
-import { useCallback, useState } from "react";
-import { Alert } from "react-native";
-import { Button, Text, TextInput, useTheme } from "react-native-paper";
+import { useCallback, useRef, useState } from "react";
+import { Alert, type ScrollViewInstance } from "react-native";
+import { Button, Text, TextInput } from "react-native-paper";
 import { useSQLiteContext } from "expo-sqlite";
 import {
   FormActions,
@@ -9,6 +9,7 @@ import {
   usePlanningScreen,
 } from "../components/PlanningForm";
 import { AccountField } from "../components/AccountField";
+import { ItemCard } from "../components/ItemCard";
 import { accountChoices, primaryAccountId } from "../database/accounts";
 import { deleteCard, processDue, type Card } from "../database/planning";
 import { formatCurrency } from "../utils/transactionDates";
@@ -24,12 +25,12 @@ type Draft = {
 
 export function CreditCardsScreen() {
   const db = useSQLiteContext();
-  const theme = useTheme();
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [accounts, setAccounts] = useState<
     Awaited<ReturnType<typeof accountChoices>>
   >([]);
+  const scroll = useRef<ScrollViewInstance>(null);
   const refresh = useCallback(async () => {
     await processDue(db);
     const [rows, choices] = await Promise.all([
@@ -99,6 +100,7 @@ export function CreditCardsScreen() {
 
   return (
     <KeyboardFormScroll
+      ref={scroll}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >
@@ -173,50 +175,54 @@ export function CreditCardsScreen() {
       )}
       {!cards.length && !draft && <Text>Nenhum cartão cadastrado.</Text>}
       {cards.map((card) => (
-        <PlanningCard key={card.id} title={card.name}>
-          <Text>Fatura vence no dia {card.due_day}</Text>
-          {accounts.length > 1 && (
-            <Text>
-              Paga pela conta · {card.account_name ?? "Conta principal"}
-            </Text>
-          )}
-          <Text>Total a pagar · {formatCurrency(card.outstanding / 100)}</Text>
-          <Button
-            disabled={busy || !!draft}
-            onPress={() =>
-              setDraft({
-                id: card.id,
-                name: card.name,
-                due: String(card.due_day),
-                closing: card.closing_day?.toString() ?? "",
-                account: card.account_id,
-              })
-            }
-          >
-            Editar cartão
-          </Button>
-          <Button
-            icon="delete-outline"
-            textColor={theme.colors.error}
-            disabled={busy || !!draft}
-            onPress={() =>
-              Alert.alert(
-                "Excluir cartão?",
-                `"${card.name}" será removido. Só é possível excluir cartões sem compras ou assinaturas ativas.`,
-                [
-                  { text: "Cancelar", style: "cancel" },
-                  {
-                    text: "Excluir",
-                    style: "destructive",
-                    onPress: () => void submit(() => deleteCard(db, card.id)),
-                  },
-                ],
-              )
-            }
-          >
-            Excluir cartão
-          </Button>
-        </PlanningCard>
+        <ItemCard
+          key={card.id}
+          icon="credit-card-outline"
+          title={card.name}
+          details={[
+            `Vence no dia ${card.due_day}${
+              accounts.length > 1
+                ? ` · ${card.account_name ?? "Conta principal"}`
+                : ""
+            }`,
+            "Total com parcelas futuras",
+          ]}
+          amount={formatCurrency(card.outstanding / 100)}
+          actions={[
+            {
+              label: "Editar",
+              disabled: busy || !!draft,
+              onPress: () => {
+                setDraft({
+                  id: card.id,
+                  name: card.name,
+                  due: String(card.due_day),
+                  closing: card.closing_day?.toString() ?? "",
+                  account: card.account_id,
+                });
+                scroll.current?.scrollTo({ y: 0, animated: true });
+              },
+            },
+            {
+              label: "Excluir",
+              danger: true,
+              disabled: busy || !!draft,
+              onPress: () =>
+                Alert.alert(
+                  "Excluir cartão?",
+                  `"${card.name}" será removido. Só é possível excluir cartões sem compras ou assinaturas ativas.`,
+                  [
+                    { text: "Cancelar", style: "cancel" },
+                    {
+                      text: "Excluir",
+                      style: "destructive",
+                      onPress: () => void submit(() => deleteCard(db, card.id)),
+                    },
+                  ],
+                ),
+            },
+          ]}
+        />
       ))}
     </KeyboardFormScroll>
   );

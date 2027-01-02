@@ -1,15 +1,16 @@
 import { refreshReminders } from "../notifications/reminders";
 import React, { useCallback, useState } from "react";
+import { View, StyleSheet, FlatList, Alert, AppState } from "react-native";
 import {
-  View,
-  StyleSheet,
-  FlatList,
-  Alert,
-  AppState,
-  Pressable,
-} from "react-native";
-import { Button, Icon, Text, useTheme } from "react-native-paper";
+  Button,
+  Icon,
+  Surface,
+  Text,
+  TouchableRipple,
+} from "react-native-paper";
 import { Header } from "../components";
+import { IconTile } from "../components/ItemCard";
+import { radius, useAppTheme } from "../theme";
 import { PendingSheet } from "../components/PendingSheet";
 import { TransactionRow } from "../components/TransactionRow";
 import {
@@ -25,6 +26,7 @@ import {
 import {
   displayDay,
   formatCurrency,
+  relativeDay,
   transactionDay,
 } from "../utils/transactionDates";
 import { useSQLiteContext } from "expo-sqlite";
@@ -42,7 +44,7 @@ export function HomeScreen({
   BottomTabScreenProps<MainTabParams, "Dashboard">,
   NativeStackScreenProps<RootStackParams>
 >) {
-  const theme = useTheme();
+  const { colors } = useAppTheme();
   const database = useSQLiteContext();
   const [entries, setEntries] = useState<Transaction[]>([]);
   const [walletBalance, setWalletBalance] = useState(0);
@@ -124,213 +126,251 @@ export function HomeScreen({
     }, [fetchData]),
   );
 
-  return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <Header
-        title="Resumo"
-        showBackButton={false}
-        leftActionIcon="menu"
-        leftActionLabel="Ferramentas"
-        onLeftActionPress={() => navigation.navigate("Tools")}
-        rightActionIcon="cog"
-        onRightActionPress={() => navigation.navigate("Settings")}
-      />
+  const receivable = forecast && forecast.income / 100;
+  const payable = forecast && (forecast.expenses + forecast.cards) / 100;
+  const projected =
+    receivable !== undefined && payable !== undefined
+      ? walletBalance + receivable - payable
+      : undefined;
+  const block = {
+    backgroundColor: colors.surface,
+    borderColor: colors.outlineVariant,
+  };
+  const muted = { color: colors.onSurfaceVariant };
 
-      <View style={{ flex: 1, paddingHorizontal: 24, paddingBottom: 8 }}>
-        <FlatList
-          data={entries}
-          ListHeaderComponent={
-            <>
-              <Pressable
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <Header
+        title="Início"
+        rightActionIcon="bell-outline"
+        rightActionLabel="Notificações"
+        onRightActionPress={() => navigation.navigate("Notifications")}
+      />
+      <FlatList
+        data={entries}
+        ListHeaderComponent={
+          <View style={styles.summary}>
+            <View style={[styles.wallet, { backgroundColor: colors.brand }]}>
+              <TouchableRipple
                 accessibilityRole="button"
-                accessibilityLabel={`Saldo registrado: ${formatCurrency(walletBalance)}. Abrir Histórico`}
-                onPress={() => navigation.navigate("History")}
-                android_ripple={{ color: "rgba(255,255,255,0.22)" }}
-                style={({ pressed }) => [
-                  styles.walletCard,
-                  {
-                    backgroundColor: theme.dark ? "#1E4789" : "#174791",
-                    opacity: pressed ? 0.9 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.walletIcon}>
-                  <Icon source="wallet-outline" size={22} color="#FFFFFF" />
-                </View>
-                <Text variant="labelLarge" style={styles.walletLabel}>
-                  Saldo registrado
-                </Text>
-                <Text
-                  variant="displaySmall"
-                  style={styles.walletValue}
-                  adjustsFontSizeToFit
-                  numberOfLines={1}
-                >
-                  {formatCurrency(walletBalance)}
-                </Text>
-                <View style={styles.walletLink}>
-                  <Text variant="labelMedium" style={styles.walletLabel}>
-                    Ver histórico
-                  </Text>
-                  <Icon source="arrow-right" size={15} color="#DEEAFE" />
-                </View>
-              </Pressable>
-              <Button
-                compact
-                icon="bank-outline"
-                style={{ alignSelf: "flex-end" }}
+                accessibilityLabel={`Saldo total: ${formatCurrency(walletBalance)}. Ver contas`}
+                rippleColor="rgba(255,255,255,0.2)"
+                style={styles.walletTop}
                 onPress={() => navigation.navigate("Accounts")}
               >
-                Ver contas
-              </Button>
-              <Pressable
+                <View>
+                  <View style={styles.between}>
+                    <Text
+                      variant="labelLarge"
+                      style={{ color: colors.onBrandMuted }}
+                    >
+                      Saldo total
+                    </Text>
+                    <View style={styles.link}>
+                      <Text
+                        variant="labelMedium"
+                        style={{ color: colors.onBrandMuted }}
+                      >
+                        Ver contas
+                      </Text>
+                      <Icon
+                        source="chevron-right"
+                        size={18}
+                        color={colors.onBrandMuted}
+                      />
+                    </View>
+                  </View>
+                  <Text
+                    variant="displaySmall"
+                    adjustsFontSizeToFit
+                    numberOfLines={1}
+                    style={[styles.numbers, { color: colors.onBrand }]}
+                  >
+                    {formatCurrency(walletBalance)}
+                  </Text>
+                </View>
+              </TouchableRipple>
+              <View style={styles.walletBottom}>
+                {[
+                  { label: "A receber no mês", value: receivable },
+                  { label: "A pagar no mês", value: payable },
+                ].map(({ label, value }, index) => (
+                  <View
+                    key={label}
+                    style={[
+                      styles.walletPart,
+                      index > 0 && {
+                        borderLeftWidth: 1,
+                        borderLeftColor: colors.brandLine,
+                        paddingLeft: 14,
+                      },
+                    ]}
+                  >
+                    <Text
+                      variant="bodySmall"
+                      style={{ color: colors.onBrandMuted }}
+                    >
+                      {label}
+                    </Text>
+                    <Text
+                      variant="titleMedium"
+                      adjustsFontSizeToFit
+                      numberOfLines={1}
+                      style={[styles.numbers, { color: colors.onBrand }]}
+                    >
+                      {value === undefined ? "—" : formatCurrency(value)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            {pendingCount > 0 && (
+              <TouchableRipple
+                borderless
                 accessibilityRole="button"
-                accessibilityLabel={`Abrir Pendências. ${pendingCount} itens aguardando confirmação`}
                 onPress={() => setPendingOpen(true)}
-                style={({ pressed }) => [
-                  styles.pendingTrigger,
-                  { opacity: pressed ? 0.72 : 1 },
+                style={[
+                  styles.pending,
+                  { backgroundColor: colors.warningContainer },
                 ]}
               >
-                <View
-                  style={[
-                    styles.pendingCircle,
-                    { backgroundColor: theme.colors.primaryContainer },
-                  ]}
-                >
+                <View style={styles.pendingRow}>
                   <Icon
-                    source="calendar-check-outline"
-                    size={25}
-                    color={theme.colors.onPrimaryContainer}
+                    source="alert"
+                    size={20}
+                    color={colors.onWarningContainer}
                   />
-                  {pendingCount > 0 && (
-                    <View
-                      style={[
-                        styles.pendingBadge,
-                        { backgroundColor: theme.colors.error },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.pendingBadgeText,
-                          { color: theme.colors.onError },
-                        ]}
+                  <Text
+                    variant="labelLarge"
+                    style={{ flex: 1, color: colors.onWarningContainer }}
+                  >
+                    {pendingCount === 1
+                      ? "1 pendência para confirmar"
+                      : `${pendingCount} pendências para confirmar`}
+                  </Text>
+                  <Icon
+                    source="chevron-right"
+                    size={20}
+                    color={colors.onWarningContainer}
+                  />
+                </View>
+              </TouchableRipple>
+            )}
+
+            {forecast && projected !== undefined && (
+              <Surface elevation={0} style={[styles.block, block]}>
+                <View style={styles.between}>
+                  <Text variant="titleSmall" style={{ flex: 1 }}>
+                    Previsto para o fim do mês
+                  </Text>
+                  <Text
+                    variant="titleMedium"
+                    style={[
+                      styles.numbers,
+                      projected < 0 && { color: colors.error },
+                    ]}
+                  >
+                    {formatCurrency(projected)}
+                  </Text>
+                </View>
+                <Text variant="bodySmall" style={muted}>
+                  Despesas fixas {formatCurrency(forecast.expenses / 100)} ·
+                  Parcelas de cartão {formatCurrency(forecast.cards / 100)}
+                </Text>
+                {forecast.minimum < 0 && (
+                  <Text variant="bodySmall" style={muted}>
+                    Menor saldo previsto:{" "}
+                    {formatCurrency(walletBalance + forecast.minimum / 100)} em{" "}
+                    {displayDay(forecast.minimumDay)}
+                  </Text>
+                )}
+              </Surface>
+            )}
+
+            {!!forecast?.upcoming.length && (
+              <>
+                <Text variant="titleMedium" style={styles.section}>
+                  Próximos compromissos
+                </Text>
+                <Surface elevation={0} style={[styles.block, block]}>
+                  {forecast.upcoming.slice(0, 3).map((item) => {
+                    const income = item.cents > 0;
+                    const late = item.due < today;
+                    return (
+                      <View
+                        key={`${item.kind}:${item.id}`}
+                        style={styles.commitment}
                       >
-                        {pendingCount > 99 ? "99+" : pendingCount}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-                <Text variant="labelLarge">Pendências</Text>
-              </Pressable>
-              {!loadError && forecast && (
-                <View
-                  style={[
-                    styles.projection,
-                    { backgroundColor: theme.colors.primaryContainer },
-                  ]}
-                >
-                  <Text
-                    variant="titleMedium"
-                    style={{ color: theme.colors.onPrimaryContainer }}
-                  >
-                    Até o fim do mês
-                  </Text>
-                  <Text style={{ color: theme.colors.onPrimaryContainer }}>
-                    A receber · {formatCurrency(forecast.income / 100)}
-                  </Text>
-                  <Text style={{ color: theme.colors.onPrimaryContainer }}>
-                    Despesas fixas · {formatCurrency(forecast.expenses / 100)}
-                  </Text>
-                  <Text style={{ color: theme.colors.onPrimaryContainer }}>
-                    Parcelas de cartão · {formatCurrency(forecast.cards / 100)}
-                  </Text>
-                  <Text
-                    variant="titleMedium"
-                    style={{ color: theme.colors.onPrimaryContainer }}
-                  >
-                    Saldo projetado ·{" "}
-                    {formatCurrency(
-                      walletBalance +
-                        (forecast.income - forecast.expenses - forecast.cards) /
-                          100,
-                    )}
-                  </Text>
-                  {forecast.minimum < 0 && (
-                    <Text style={{ color: theme.colors.onPrimaryContainer }}>
-                      Menor saldo previsto:{" "}
-                      {formatCurrency(walletBalance + forecast.minimum / 100)}{" "}
-                      em {displayDay(forecast.minimumDay)}
-                    </Text>
-                  )}
-                </View>
-              )}
-              {!!forecast?.upcoming.length && (
-                <View
-                  style={[
-                    styles.projection,
-                    { backgroundColor: theme.colors.surface },
-                  ]}
-                >
-                  <Text variant="titleMedium">Próximos compromissos</Text>
-                  {forecast.upcoming.slice(0, 3).map((item) => (
-                    <View
-                      key={`${item.kind}:${item.id}`}
-                      style={{
-                        flexDirection: "row",
-                        gap: 10,
-                        alignItems: "center",
-                      }}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1}>
-                          {item.description.replace(/^\[Fixo\] /, "")}
-                        </Text>
-                        <Text variant="bodySmall">
-                          {item.due < today ? "Vencido · " : ""}
-                          {displayDay(item.due)}
+                        <IconTile
+                          icon={
+                            item.kind === "installment"
+                              ? "credit-card-outline"
+                              : "calendar-sync-outline"
+                          }
+                          tone={income ? "income" : "neutral"}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text variant="titleSmall" numberOfLines={1}>
+                            {item.description.replace(/^\[Fixo\] /, "")}
+                          </Text>
+                          <Text
+                            variant="bodySmall"
+                            style={late ? { color: colors.error } : muted}
+                          >
+                            {late ? "Vencido · " : ""}
+                            {item.due > today
+                              ? displayDay(item.due)
+                              : relativeDay(item.due, today)}
+                          </Text>
+                        </View>
+                        <Text
+                          variant="titleSmall"
+                          style={[
+                            styles.numbers,
+                            income && { color: colors.income },
+                          ]}
+                        >
+                          {income ? "+ " : ""}
+                          {formatCurrency(Math.abs(item.cents) / 100)}
                         </Text>
                       </View>
-                      <Text variant="labelLarge">
-                        {formatCurrency(item.cents / 100)}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-              <Text
-                variant="titleLarge"
-                style={{
-                  fontWeight: "bold",
-                  color: theme.colors.onBackground,
-                  marginVertical: 20,
-                }}
-              >
-                Últimos lançamentos
-              </Text>
-            </>
-          }
-          keyExtractor={(item) => String(item.entry.id)}
-          renderItem={({ item }) => (
-            <TransactionRow
-              transaction={item}
-              onPress={() =>
-                navigation.navigate("TransactionDetails", { id: item.entry.id })
-              }
-              onLongPress={() => remove(item)}
-            />
-          )}
-          ListEmptyComponent={
-            <Text style={{ textAlign: "center", marginTop: 40 }}>
-              {loadError
-                ? "Não foi possível carregar os lançamentos."
-                : "Nenhum lançamento ainda. Toque em + para começar."}
-            </Text>
-          }
-          contentContainerStyle={{ paddingBottom: 12 }}
-          style={{ flex: 1 }}
-        />
-      </View>
+                    );
+                  })}
+                </Surface>
+              </>
+            )}
+            <View style={[styles.between, styles.section]}>
+              <Text variant="titleMedium">Últimos lançamentos</Text>
+              <Button compact onPress={() => navigation.navigate("History")}>
+                Ver todos
+              </Button>
+            </View>
+          </View>
+        }
+        keyExtractor={(item) => String(item.entry.id)}
+        renderItem={({ item, index }) => (
+          <TransactionRow
+            showDate
+            first={index === 0}
+            last={index === entries.length - 1}
+            transaction={item}
+            onPress={() =>
+              navigation.navigate("TransactionDetails", { id: item.entry.id })
+            }
+            onLongPress={() => remove(item)}
+          />
+        )}
+        ListEmptyComponent={
+          <Text style={{ textAlign: "center", marginTop: 40 }}>
+            {loadError
+              ? "Não foi possível carregar os lançamentos."
+              : "Nenhum lançamento ainda. Toque em + para começar."}
+          </Text>
+        }
+        contentContainerStyle={styles.content}
+        style={{ flex: 1 }}
+      />
       {pendingOpen && (
         <PendingSheet
           onClose={() => setPendingOpen(false)}
@@ -342,62 +382,44 @@ export function HomeScreen({
 }
 
 const styles = StyleSheet.create({
-  projection: { marginTop: 12, padding: 16, borderRadius: 16, gap: 6 },
-  walletCard: {
-    marginTop: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 23,
-    borderRadius: 22,
-    alignItems: "center",
-    gap: 5,
-    overflow: "hidden",
-  },
-  walletIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.15)",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 4,
-  },
-  walletLabel: { color: "#DEEAFE", textAlign: "center" },
-  walletValue: {
-    width: "100%",
-    color: "#FFFFFF",
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  walletLink: {
+  content: { paddingHorizontal: 16, paddingBottom: 20 },
+  summary: { gap: 10 },
+  wallet: { borderRadius: radius.large, overflow: "hidden" },
+  walletTop: { padding: 16, paddingBottom: 12 },
+  walletBottom: {
     flexDirection: "row",
-    gap: 6,
-    alignItems: "center",
-    marginTop: 5,
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingBottom: 16,
   },
-  pendingTrigger: {
-    alignSelf: "flex-start",
+  walletPart: { flex: 1 },
+  between: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  link: { flexDirection: "row", alignItems: "center" },
+  numbers: { fontVariant: ["tabular-nums"] },
+  pending: { borderRadius: radius.medium },
+  pendingRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    marginTop: 13,
+    minHeight: 48,
+    paddingHorizontal: 12,
   },
-  pendingCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  block: {
+    padding: 12,
+    gap: 4,
+    borderRadius: radius.large,
+    borderWidth: 1,
+  },
+  section: { marginTop: 8 },
+  commitment: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 12,
+    paddingVertical: 4,
   },
-  pendingBadge: {
-    position: "absolute",
-    right: -4,
-    top: -3,
-    minWidth: 21,
-    height: 21,
-    paddingHorizontal: 4,
-    borderRadius: 11,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pendingBadgeText: { fontSize: 11, fontWeight: "700" },
 });

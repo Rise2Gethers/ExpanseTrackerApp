@@ -1,93 +1,138 @@
-import React from "react";
-import { StyleSheet } from "react-native";
-import { List, Text, useTheme } from "react-native-paper";
+import { StyleSheet, View } from "react-native";
+import { Text, TouchableRipple } from "react-native-paper";
+import { radius, useAppTheme } from "../theme";
+import { formatCurrency } from "../utils/transactionDates";
+import { IconTile, Tag } from "./ItemCard";
 
 interface TransactionItemProps {
   title: string;
-  date?: string;
+  tag?: string;
+  details?: string;
   amount: number;
   type: "income" | "outcome" | "transfer";
   categoryIcon?: string;
   onPress?: () => void;
   onLongPress?: () => void;
   selected?: boolean;
+  /** Posição no grupo: define os cantos arredondados e a linha divisória. */
+  first?: boolean;
+  last?: boolean;
 }
+
+const typeLabels = {
+  income: "Receita",
+  outcome: "Despesa",
+  transfer: "Transferência",
+};
 
 export const TransactionItem = ({
   title,
-  date,
+  tag,
+  details,
   amount,
   type,
   categoryIcon = "cash",
   onPress,
   onLongPress,
   selected,
+  first = true,
+  last = true,
 }: TransactionItemProps) => {
-  const theme = useTheme();
-
-  const amountColor = type === "transfer" ? theme.colors.primary : type === "outcome" ? theme.colors.error : "#4CAF50";
-
-  const formattedAmount = `R$ ${amount.toFixed(2).replace(".", ",")}`;
+  const { colors } = useAppTheme();
+  const value = formatCurrency(amount);
 
   return (
-    <List.Item
-      title={title}
-      titleStyle={{ fontWeight: "bold", color: theme.colors.onSurface }}
-      description={date}
-      descriptionStyle={{ color: theme.colors.onSurfaceVariant }}
-      onPress={onPress}
-      onLongPress={onLongPress}
-      accessibilityState={selected === undefined ? undefined : { selected }}
-      left={(props) => (
-        <List.Icon
-          {...props}
-          icon={selected ? "check-circle" : categoryIcon}
-          color={theme.colors.primary}
-          style={[
-            styles.iconStyles,
-            { backgroundColor: theme.colors.elevation.level3 },
-          ]}
-        />
-      )}
-      right={() => (
-        <Text
-          variant="titleMedium"
-          style={{
-            color: amountColor,
-            alignSelf: "center",
-            fontWeight: "bold",
-          }}
-        >
-          {type === "transfer" ? "" : type === "outcome" ? "- " : "+ "}
-          {formattedAmount}
-        </Text>
-      )}
+    <View
       style={[
         styles.container,
         {
-          backgroundColor: selected
-            ? theme.colors.primaryContainer
-            : theme.colors.surface,
+          backgroundColor: selected ? colors.primaryContainer : colors.surface,
+          borderColor: colors.outlineVariant,
         },
+        first && styles.first,
+        last && styles.last,
       ]}
-    />
+    >
+      <TouchableRipple
+        onPress={onPress}
+        onLongPress={onLongPress}
+        accessibilityRole="button"
+        accessibilityLabel={[typeLabels[type], title, tag, details, value]
+          .filter(Boolean)
+          .join(", ")}
+        accessibilityState={selected === undefined ? undefined : { selected }}
+      >
+        <View style={styles.row}>
+          <IconTile
+            icon={selected ? "check-circle" : categoryIcon}
+            tone={type === "income" ? "income" : "neutral"}
+          />
+          <View style={styles.texts}>
+            <Text variant="titleSmall" numberOfLines={1}>
+              {title}
+            </Text>
+            {(!!tag || !!details) && (
+              <View style={styles.meta}>
+                {!!tag && <Tag label={tag} />}
+                {!!details && (
+                  <Text
+                    variant="bodySmall"
+                    numberOfLines={1}
+                    style={[styles.details, { color: colors.onSurfaceVariant }]}
+                  >
+                    {details}
+                  </Text>
+                )}
+              </View>
+            )}
+          </View>
+          <Text
+            variant="titleSmall"
+            style={[
+              styles.amount,
+              {
+                color:
+                  type === "income"
+                    ? colors.income
+                    : type === "transfer"
+                      ? colors.onSurfaceVariant
+                      : colors.onSurface,
+              },
+            ]}
+          >
+            {type === "income" ? `+ ${value}` : value}
+          </Text>
+        </View>
+      </TouchableRipple>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    borderRadius: 12,
-    marginBottom: 10,
-    paddingHorizontal: 10,
-    elevation: 1,
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    overflow: "hidden",
   },
-  iconStyles: {
-    borderRadius: 25,
-    marginRight: 10,
-    width: 40,
-    height: 40,
+  first: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: radius.large,
+    borderTopRightRadius: radius.large,
   },
+  last: {
+    borderBottomLeftRadius: radius.large,
+    borderBottomRightRadius: radius.large,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  texts: { flex: 1, gap: 3 },
+  meta: { flexDirection: "row", alignItems: "center", gap: 6 },
+  details: { flexShrink: 1 },
+  amount: { fontVariant: ["tabular-nums"] },
 });

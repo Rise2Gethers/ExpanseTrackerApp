@@ -1,6 +1,6 @@
 import { refreshReminders } from "../notifications/reminders";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Alert, FlatList, StyleSheet, View } from "react-native";
+import { Alert, SectionList, StyleSheet, View } from "react-native";
 import {
   ActivityIndicator,
   Button,
@@ -8,7 +8,6 @@ import {
   SegmentedButtons,
   Surface,
   Text,
-  useTheme,
 } from "react-native-paper";
 import { useFocusEffect } from "@react-navigation/native";
 import { processDue } from "../database/planning";
@@ -18,6 +17,7 @@ import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { MainTabParams, RootStackParams } from "../../App";
 import { Header } from "../components";
+import { radius, useAppTheme } from "../theme";
 import { DateRangeFields } from "../components/DateRangeFields";
 import { TransactionRow } from "../components/TransactionRow";
 import {
@@ -26,8 +26,10 @@ import {
   type Transaction,
 } from "../database/transactions";
 import {
+  formatCurrency,
   formatTransactionDate,
   matchesRange,
+  relativeDay,
   transactionDay,
   type DateRange,
 } from "../utils/transactionDates";
@@ -45,7 +47,7 @@ export function HistoryScreen({
   BottomTabScreenProps<MainTabParams, "History">,
   NativeStackScreenProps<RootStackParams>
 >) {
-  const theme = useTheme();
+  const theme = useAppTheme();
   const database = useSQLiteContext();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [status, setStatus] = useState<"loading" | "loaded" | "error">(
@@ -119,6 +121,26 @@ export function HistoryScreen({
       .map(({ transaction }) => transaction);
   }, [range, rangeInvalid, search, searchable, type]);
 
+  // Um grupo por dia, com o total gasto (transferências não contam).
+  const sections = useMemo(() => {
+    const days = new Map<string, Transaction[]>();
+    for (const transaction of filtered) {
+      const day = transactionDay(transaction.entry.date);
+      const group = days.get(day);
+      if (group) group.push(transaction);
+      else days.set(day, [transaction]);
+    }
+    return [...days].map(([day, data]) => ({
+      day,
+      data,
+      spent: data.reduce(
+        (sum, { entry, transfer }) =>
+          transfer || entry.value >= 0 ? sum : sum - entry.value,
+        0,
+      ),
+    }));
+  }, [filtered]);
+
   function toggleSelection(id: number) {
     if (deleteLock.current) return;
     setSelected((current) => {
@@ -183,21 +205,18 @@ export function HistoryScreen({
   }
 
   return (
-    <View
-      style={[
-        styles.screen,
-        { backgroundColor: theme.dark ? "#111D30" : "#EAF3FF" },
-      ]}
-    >
-      <Header
-        title="Histórico"
-        showBackButton
-        onBackPress={() => navigation.navigate("Dashboard")}
-        rightActionIcon="menu"
-        onRightActionPress={() => navigation.navigate("Tools")}
-        backgroundColor={theme.dark ? "#182943" : "#D6E8FF"}
-      />
-      <Surface style={styles.filters}>
+    <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+      <Header title="Histórico" />
+      <Surface
+        elevation={0}
+        style={[
+          styles.filters,
+          {
+            backgroundColor: theme.colors.surface,
+            borderColor: theme.colors.outlineVariant,
+          },
+        ]}
+      >
         <Searchbar
           placeholder="Buscar categoria, descrição ou data"
           accessibilityLabel="Buscar no histórico"
@@ -308,14 +327,35 @@ export function HistoryScreen({
           Não foi possível carregar o histórico.
         </Text>
       ) : (
-        <FlatList
-          data={filtered}
+        <SectionList
+          sections={sections}
+          stickySectionHeadersEnabled={false}
           extraData={selected}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
           keyExtractor={({ entry }) => String(entry.id)}
-          renderItem={({ item }) => (
+          renderSectionHeader={({ section }) => (
+            <View style={styles.day}>
+              <Text
+                variant="labelLarge"
+                style={{ color: theme.colors.onSurfaceVariant }}
+              >
+                {relativeDay(section.day)}
+              </Text>
+              {section.spent > 0 && (
+                <Text
+                  variant="bodySmall"
+                  style={{ color: theme.colors.onSurfaceVariant }}
+                >
+                  Gastos {formatCurrency(section.spent)}
+                </Text>
+              )}
+            </View>
+          )}
+          renderItem={({ item, index, section }) => (
             <TransactionRow
+              first={index === 0}
+              last={index === section.data.length - 1}
               transaction={item}
               selected={selected?.has(item.entry.id)}
               onPress={
@@ -344,12 +384,28 @@ export function HistoryScreen({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  filters: { margin: 12, padding: 10, gap: 8, borderRadius: 16 },
+  filters: {
+    marginHorizontal: 16,
+    marginBottom: 4,
+    padding: 10,
+    gap: 8,
+    borderRadius: radius.large,
+    borderWidth: 1,
+  },
+  day: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 4,
+    paddingTop: 16,
+    paddingBottom: 6,
+  },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
   },
-  list: { paddingHorizontal: 12, paddingBottom: 20 },
+  list: { paddingHorizontal: 16, paddingBottom: 20 },
   feedback: { textAlign: "center", marginTop: 24 },
 });

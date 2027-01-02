@@ -10,8 +10,8 @@ import {
   Text,
   TextInput,
   TouchableRipple,
-  useTheme,
 } from "react-native-paper";
+import { useAppTheme } from "../theme";
 import { useSQLiteContext } from "expo-sqlite";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -37,24 +37,11 @@ import { displayDay, formatCurrency } from "../utils/transactionDates";
 
 const ownWarning = "Transferência entre contas suas.";
 
-// Amarelo para o motivo da conferência e azul para a categoria.
-const tones = {
-  light: {
-    warning: { background: "#FFE999", text: "#5C4300" },
-    category: { background: "#DCE8FF", text: "#174EA6" },
-  },
-  dark: {
-    warning: { background: "#5A4600", text: "#FFE58A" },
-    category: { background: "#1B3A73", text: "#C2D7FF" },
-  },
-};
-
 export function ImportStatementScreen({
   navigation,
 }: NativeStackScreenProps<RootStackParams, "ImportStatement">) {
   const db = useSQLiteContext();
-  const { colors, dark } = useTheme();
-  const tone = dark ? tones.dark : tones.light;
+  const { colors } = useAppTheme();
   const { bottom } = useSafeAreaInsets();
   const [accounts, setAccounts] = useState<
     Awaited<ReturnType<typeof accountChoices>>
@@ -321,7 +308,7 @@ export function ImportStatementScreen({
                   <View
                     style={[
                       styles.category,
-                      { backgroundColor: tone.category.background },
+                      { backgroundColor: colors.primaryContainer },
                     ]}
                   >
                     <Icon
@@ -331,12 +318,15 @@ export function ImportStatementScreen({
                           : "tag-outline"
                       }
                       size={14}
-                      color={tone.category.text}
+                      color={colors.onPrimaryContainer}
                     />
                     <Text
                       variant="labelMedium"
                       numberOfLines={1}
-                      style={[styles.shrink, { color: tone.category.text }]}
+                      style={[
+                        styles.shrink,
+                        { color: colors.onPrimaryContainer },
+                      ]}
                     >
                       {(item.categoryId !== null &&
                         categoryNames.get(item.categoryId)) ||
@@ -348,17 +338,20 @@ export function ImportStatementScreen({
                   <View
                     style={[
                       styles.warning,
-                      { backgroundColor: tone.warning.background },
+                      { backgroundColor: colors.warningContainer },
                     ]}
                   >
                     <Icon
                       source={item.own ? "swap-horizontal" : "alert"}
                       size={16}
-                      color={tone.warning.text}
+                      color={colors.onWarningContainer}
                     />
                     <Text
                       variant="bodySmall"
-                      style={[styles.fill, { color: tone.warning.text }]}
+                      style={[
+                        styles.fill,
+                        { color: colors.onWarningContainer },
+                      ]}
                     >
                       {item.own ? ownWarning : item.warning}
                     </Text>

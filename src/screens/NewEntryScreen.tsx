@@ -18,7 +18,8 @@ import {
   Platform,
   FlatList,
 } from "react-native";
-import { Text, Button, TextInput, Icon, useTheme } from "react-native-paper";
+import { Text, Button, TextInput, Icon } from "react-native-paper";
+import { fonts, radius, useAppTheme } from "../theme";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParams } from "../../App";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -48,14 +49,6 @@ function receiptDate(day: string | null | undefined) {
 
 type Category = typeof schema.category.$inferSelect;
 
-// ── Cores semânticas centralizadas ────────────────────────────────────────
-// Definir aqui evita que income/outcome tenham cores diferentes em cada tela.
-// income  = verde  (#27AE60 fundo, #1A7A45 texto escuro)
-// outcome = vermelho via theme.colors.error (se adapta ao dark mode)
-const INCOME_COLOR = "#27AE60";
-const INCOME_BG = "#D5F5E3";
-const INCOME_TEXT = "#1A7A45";
-
 type NewEntryScreenProps = NativeStackScreenProps<
   RootStackParams,
   "NewEntryScreen"
@@ -64,7 +57,7 @@ type NewEntryScreenProps = NativeStackScreenProps<
 export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
   const isIncome = route.params.type === "income";
   const receipt = isIncome ? undefined : route.params.receipt;
-  const theme = useTheme();
+  const theme = useAppTheme();
   const database = useSQLiteContext();
   const db = useMemo(() => drizzle(database, { schema }), [database]);
 
@@ -295,18 +288,17 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
     }
     if (cat.isIncome) {
       return {
-        border: INCOME_COLOR,
-        background: theme.dark ? "#1A3D2B" : INCOME_BG,
-        icon: INCOME_COLOR,
-        text: theme.dark ? "#A8E6CF" : INCOME_TEXT,
+        border: theme.colors.income,
+        background: theme.colors.incomeContainer,
+        icon: theme.colors.income,
+        text: theme.colors.income,
       };
     }
-    // Despesa selecionada: usa as cores de erro do tema (funciona em dark/light)
     return {
-      border: theme.colors.error,
-      background: theme.colors.errorContainer,
-      icon: theme.colors.error,
-      text: theme.colors.onErrorContainer,
+      border: theme.colors.primary,
+      background: theme.colors.primaryContainer,
+      icon: theme.colors.primary,
+      text: theme.colors.onPrimaryContainer,
     };
   }
 
@@ -336,7 +328,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
           style={[
             styles.cardText,
             { color: colors.text, marginLeft: 8 },
-            isSelected && { fontWeight: "bold" },
+            isSelected && { fontFamily: fonts.bold },
           ]}
           numberOfLines={1}
         >
@@ -499,10 +491,8 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
               styles.typeBadge,
               {
                 backgroundColor: selectedCategory.isIncome
-                  ? theme.dark
-                    ? "#1A3D2B"
-                    : INCOME_BG
-                  : theme.colors.errorContainer,
+                  ? theme.colors.incomeContainer
+                  : theme.colors.primaryContainer,
               },
             ]}
           >
@@ -515,20 +505,16 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
               size={14}
               color={
                 selectedCategory.isIncome
-                  ? theme.dark
-                    ? "#A8E6CF"
-                    : INCOME_TEXT
-                  : theme.colors.error
+                  ? theme.colors.income
+                  : theme.colors.onPrimaryContainer
               }
             />
             <Text
               style={{
                 color: selectedCategory.isIncome
-                  ? theme.dark
-                    ? "#A8E6CF"
-                    : INCOME_TEXT
-                  : theme.colors.onErrorContainer,
-                fontWeight: "600",
+                  ? theme.colors.income
+                  : theme.colors.onPrimaryContainer,
+                fontFamily: fonts.semibold,
                 fontSize: 13,
                 marginLeft: 6,
               }}
@@ -602,10 +588,8 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
           onPress={handleSave}
           loading={saving}
           disabled={saving || !selectedCategory}
-          buttonColor={
-            selectedCategory?.isIncome ? INCOME_COLOR : theme.colors.primary
-          }
-          textColor="#FFF"
+          buttonColor={isIncome ? theme.colors.income : theme.colors.primary}
+          textColor={isIncome ? theme.colors.onIncome : theme.colors.onPrimary}
           contentStyle={{ height: 56 }}
           style={styles.saveButton}
         >
@@ -631,7 +615,7 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
               <View style={styles.modalHeader}>
                 <Text
                   variant="titleMedium"
-                  style={{ color: theme.colors.onSurface, fontWeight: "bold" }}
+                  style={{ color: theme.colors.onSurface }}
                 >
                   Todas as categorias
                 </Text>
@@ -662,9 +646,9 @@ export function NewEntryScreen({ navigation, route }: NewEntryScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 20 },
+  container: { flex: 1, paddingHorizontal: 16 },
   amountContainer: { alignItems: "center", marginTop: 20 },
-  sectionTitle: { fontWeight: "bold", marginBottom: 10, marginTop: 20 },
+  sectionTitle: { marginBottom: 10, marginTop: 20 },
 
   // Grid top 5
   gridContainer: {
@@ -691,11 +675,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 6,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: radius.medium,
     borderWidth: 1,
     marginBottom: 12,
   },
-  viewAllText: { fontSize: 13, fontWeight: "600" },
+  viewAllText: { fontSize: 13, fontFamily: fonts.semibold },
 
   // Badge de tipo
   typeBadge: {
@@ -710,9 +694,9 @@ const styles = StyleSheet.create({
 
   // Inputs
   inputsSection: { gap: 15, marginTop: 10 },
-  label: { fontSize: 14, marginBottom: 5, fontWeight: "600" },
+  label: { fontSize: 14, marginBottom: 5, fontFamily: fonts.semibold },
   inputField: { fontSize: 16 },
-  inputOutline: { borderRadius: 12, borderColor: "#E0E0E0" },
+  inputOutline: { borderRadius: radius.medium },
   saveButton: { marginVertical: 30, borderRadius: 12, marginBottom: 60 },
 
   // Modal
@@ -722,8 +706,8 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalSheet: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: radius.large,
+    borderTopRightRadius: radius.large,
     paddingTop: 16,
     maxHeight: "75%",
   },
@@ -747,5 +731,5 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     gap: 6,
   },
-  cardText: { fontSize: 12, fontWeight: "500", flex: 1 },
+  cardText: { fontSize: 13, fontFamily: fonts.medium, flex: 1 },
 });

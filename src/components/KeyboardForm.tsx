@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, type ComponentProps } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -7,12 +7,11 @@ import {
   ScrollView,
   StyleSheet,
   View,
-  type ScrollViewProps,
 } from "react-native";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { Portal, Surface, Text } from "react-native-paper";
 
-export function KeyboardFormScroll(props: ScrollViewProps) {
+export function KeyboardFormScroll(props: ComponentProps<typeof ScrollView>) {
   const headerHeight = useContext(HeaderHeightContext) ?? 0;
   return (
     <KeyboardAvoidingView
@@ -30,7 +29,13 @@ export function KeyboardFormScroll(props: ScrollViewProps) {
   );
 }
 
-export function FormDialog({ visible, dismissable, onDismiss, title, children }: {
+export function FormDialog({
+  visible,
+  dismissable,
+  onDismiss,
+  title,
+  children,
+}: {
   visible: boolean;
   dismissable: boolean;
   onDismiss: () => void;
@@ -61,7 +66,9 @@ export function FormDialog({ visible, dismissable, onDismiss, title, children }:
               keyboardDismissMode="on-drag"
               contentContainerStyle={styles.content}
             >
-              <Text variant="headlineSmall" accessibilityRole="header">{title}</Text>
+              <Text variant="headlineSmall" accessibilityRole="header">
+                {title}
+              </Text>
               {children}
             </ScrollView>
           </Surface>
@@ -84,7 +91,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     backgroundColor: "rgba(0,0,0,0.5)",
   },
-  dialog: { borderRadius: 20, flexShrink: 1 },
+  dialog: { borderRadius: 16, flexShrink: 1 },
   content: { padding: 20, gap: 12 },
   actions: {
     flexDirection: "row",

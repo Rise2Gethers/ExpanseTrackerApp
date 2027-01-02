@@ -26,7 +26,6 @@ import {
 } from "react-native";
 import {
   Text,
-  Avatar,
   List,
   Switch,
   Button,
@@ -40,6 +39,8 @@ import { useSQLiteContext } from "expo-sqlite";
 import { Header } from "../components";
 import { usePreferences } from "../contexts/PreferencesContext";
 import Rise2GetherLogo from "../utils/logo.png";
+import appIcon from "../../assets/icon.png";
+import { radius } from "../theme";
 
 interface SettingsScreenProps {
   navigation: any;
@@ -202,26 +203,22 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
       <Header
-        title="Ajustes"
+        title="Configurações"
         showBackButton={true}
         onBackPress={() => navigation.goBack()}
       />
 
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.profileSection}>
-          <Avatar.Text
-            size={80}
-            label="DA"
-            style={{ backgroundColor: theme.colors.primary }}
-          />
+          <Image source={appIcon} style={styles.appIcon} />
           <Text
             variant="titleLarge"
             style={[styles.name, { color: theme.colors.onBackground }]}
           >
-            Dev Account
+            {appConfig.expo.name}
           </Text>
           <Text variant="bodyMedium" style={{ color: theme.colors.secondary }}>
-            Rise2Gethers - CTO
+            Feito pela Rise2Gethers
           </Text>
 
           {/* Logo da empresa — discreta, abaixo do cargo */}
@@ -239,7 +236,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
 
           <List.Item
             title="Tema Escuro"
-            description="Alternar entre Light e Dark mode"
+            description="Usar cores escuras no aplicativo"
             left={(props) => <List.Icon {...props} icon="theme-light-dark" />}
             right={() => (
               <Switch value={isThemeDark} onValueChange={toggleTheme} />
@@ -345,7 +342,12 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             Apagar Todos os Dados
           </Button>
 
-          <Text style={styles.versionText}>
+          <Text
+            style={[
+              styles.versionText,
+              { color: theme.colors.onSurfaceVariant },
+            ]}
+          >
             Versão {appConfig.expo.version}
           </Text>
         </List.Section>
@@ -463,10 +465,10 @@ const styles = StyleSheet.create({
   },
   profileSection: {
     alignItems: "center",
-    paddingVertical: 30,
+    paddingVertical: 20,
   },
+  appIcon: { width: 80, height: 80, borderRadius: radius.large },
   name: {
-    fontWeight: "bold",
     marginTop: 10,
   },
   divider: {
@@ -484,7 +486,6 @@ const styles = StyleSheet.create({
   versionText: {
     textAlign: "center",
     marginTop: 20,
-    color: "#aaa",
     fontSize: 12,
   },
 });

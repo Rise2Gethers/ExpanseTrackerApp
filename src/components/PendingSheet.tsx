@@ -220,8 +220,8 @@ const styles = StyleSheet.create({
   },
   sheet: {
     maxHeight: "86%",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
     overflow: "hidden",
   },
   heading: {
@@ -232,6 +232,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  content: { paddingHorizontal: 18, gap: 12, paddingBottom: 18 },
+  content: { paddingHorizontal: 16, gap: 12, paddingBottom: 16 },
   chip: { alignSelf: "flex-start", maxWidth: "100%" },
 });

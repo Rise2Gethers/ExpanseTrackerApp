@@ -1,12 +1,10 @@
 import { KeyboardFormScroll } from "../components/KeyboardForm";
-import { useCallback, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { Alert, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import {
   Button,
   Chip,
-  Icon,
   Surface,
-  useTheme,
   Switch,
   SegmentedButtons,
   Text,
@@ -23,6 +21,8 @@ import {
   type CategoryOption,
 } from "../components/PlanningForm";
 import { AccountField } from "../components/AccountField";
+import { ItemCard } from "../components/ItemCard";
+import { radius, useAppTheme } from "../theme";
 import { accountChoices, primaryAccountId } from "../database/accounts";
 import {
   deleteFixedPlan,
@@ -48,6 +48,7 @@ const presets = [
 ] as const;
 
 type Preset = (typeof presets)[number];
+type PlanRow = FixedPlan & { icon: string | null };
 
 type Draft = {
   name: string;
@@ -71,19 +72,23 @@ const emptyDraft: Draft = {
 
 export function FixedPlansScreen() {
   const db = useSQLiteContext();
-  const { colors } = useTheme();
-  const [plans, setPlans] = useState<FixedPlan[]>([]);
+  const { colors } = useAppTheme();
+  const [plans, setPlans] = useState<PlanRow[]>();
+  const [adding, setAdding] = useState(false);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<
     Awaited<ReturnType<typeof accountChoices>>
   >([]);
+  const scroll = useRef<ScrollViewInstance>(null);
   const refresh = useCallback(async () => {
     await processDue(db);
     const [rows, options, choices] = await Promise.all([
-      db.getAllAsync<FixedPlan>(
-        "SELECT * FROM fixed_plans ORDER BY active DESC, next_date, id",
+      db.getAllAsync<PlanRow>(
+        `SELECT f.*, c.icon FROM fixed_plans f
+         LEFT JOIN categories c ON c.id = f.category_id
+         ORDER BY f.active DESC, f.next_date, f.id`,
       ),
       db.getAllAsync<CategoryOption>(
         "SELECT id, name, is_income FROM categories ORDER BY name",
@@ -202,6 +207,7 @@ export function FixedPlansScreen() {
 
   function openPreset(preset?: Preset) {
     setEditing(null);
+    setAdding(false);
     const category =
       preset &&
       categories.find(
@@ -244,12 +250,26 @@ export function FixedPlansScreen() {
     });
   }
 
+  // Sem nada cadastrado, os modelos já aparecem abertos.
+  const choosing = !draft && (adding || plans?.length === 0);
+
   return (
     <KeyboardFormScroll
+      ref={scroll}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >
-      {!draft ? (
+      {!draft && !choosing && (
+        <Button
+          mode="contained"
+          icon="plus"
+          disabled={busy || !plans}
+          onPress={() => setAdding(true)}
+        >
+          Novo valor fixo
+        </Button>
+      )}
+      {choosing && (
         <Surface style={styles.registration}>
           <Text variant="titleLarge">Cadastrar valor fixo</Text>
           <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
@@ -275,8 +295,10 @@ export function FixedPlansScreen() {
           >
             Novo personalizado
           </Button>
+          {adding && <Button onPress={() => setAdding(false)}>Cancelar</Button>}
         </Surface>
-      ) : (
+      )}
+      {draft && (
         <PlanningCard
           title={editing === null ? "Novo valor fixo" : "Editar valor fixo"}
         >
@@ -353,90 +375,84 @@ export function FixedPlansScreen() {
           />
         </PlanningCard>
       )}
-      {!draft && <Text variant="titleMedium">Valores cadastrados</Text>}
-      {!plans.length && !draft && <Text>Nenhum valor fixo cadastrado.</Text>}
-      {plans.map((plan) => (
-        <PlanningCard
-          key={plan.id}
-          title={plan.description || plan.category_name}
-        >
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text
-                variant="bodySmall"
-                style={{ color: colors.onSurfaceVariant }}
-              >
-                {plan.category_name} · Dia {plan.day}
-                {accounts.length > 1 &&
-                  ` · ${accounts.find(({ id }) => id === plan.account_id)?.name ?? "Conta principal"}`}
-              </Text>
-              <Text variant="titleMedium">
-                {formatCurrency(plan.cents / 100)}
-              </Text>
-            </View>
-            <Icon
-              source={plan.cents > 0 ? "arrow-down-left" : "arrow-up-right"}
-              color={colors.primary}
-              size={22}
-            />
-          </View>
-          <Text variant="bodySmall">
-            {plan.active
-              ? "Próximo ciclo · " + displayDay(plan.next_date)
-              : "Pausado"}
-          </Text>
-          <Button
-            disabled={busy || !!draft}
-            onPress={() => {
-              setEditing(plan.id);
-              setDraft({
-                name: plan.description,
-                value: (Math.abs(plan.cents) / 100)
-                  .toFixed(2)
-                  .replace(".", ","),
-                day: String(plan.day),
-                income: plan.cents > 0 ? "income" : "expense",
-                category: plan.category_id,
-                automatic: !!plan.auto_confirm,
-                account: plan.account_id,
-              });
-            }}
-          >
-            Editar
-          </Button>
-          <Button disabled={busy || !!draft} onPress={() => toggle(plan)}>
-            {plan.active ? "Pausar" : "Retomar"}
-          </Button>
-          <Button
-            icon="delete-outline"
-            textColor={colors.error}
-            disabled={busy || !!draft}
-            onPress={() =>
-              Alert.alert(
-                "Excluir valor fixo?",
-                `"${plan.description || plan.category_name}" deixará de aparecer nas pendências e na previsão. Os lançamentos já confirmados continuam no Histórico.`,
-                [
-                  { text: "Cancelar", style: "cancel" },
-                  {
-                    text: "Excluir",
-                    style: "destructive",
-                    onPress: () =>
-                      void submit(() => deleteFixedPlan(db, plan.id)),
-                  },
-                ],
-              )
-            }
-          >
-            Excluir
-          </Button>
-        </PlanningCard>
-      ))}
+      {plans?.map((plan) => {
+        const income = plan.cents > 0;
+        const title = plan.description || plan.category_name;
+        const locked = busy || !!draft;
+        const accountName =
+          accounts.find(({ id }) => id === plan.account_id)?.name ??
+          "Conta principal";
+        return (
+          <ItemCard
+            key={plan.id}
+            icon={plan.icon ?? "calendar-sync-outline"}
+            tone={income ? "income" : "neutral"}
+            title={title}
+            faded={!plan.active}
+            details={[
+              [plan.category_name, accounts.length > 1 && accountName]
+                .filter(Boolean)
+                .join(" · "),
+              plan.active
+                ? `Próximo em ${displayDay(plan.next_date)}`
+                : `Pausado · dia ${plan.day}`,
+            ]}
+            amount={formatCurrency(Math.abs(plan.cents) / 100)}
+            actions={[
+              {
+                label: "Editar",
+                disabled: locked,
+                onPress: () => {
+                  setAdding(false);
+                  setEditing(plan.id);
+                  setDraft({
+                    name: plan.description,
+                    value: (Math.abs(plan.cents) / 100)
+                      .toFixed(2)
+                      .replace(".", ","),
+                    day: String(plan.day),
+                    income: income ? "income" : "expense",
+                    category: plan.category_id,
+                    automatic: !!plan.auto_confirm,
+                    account: plan.account_id,
+                  });
+                  scroll.current?.scrollTo({ y: 0, animated: true });
+                },
+              },
+              {
+                label: plan.active ? "Pausar" : "Retomar",
+                disabled: locked,
+                onPress: () => toggle(plan),
+              },
+              {
+                label: "Excluir",
+                danger: true,
+                disabled: locked,
+                onPress: () =>
+                  Alert.alert(
+                    "Excluir valor fixo?",
+                    `"${title}" deixará de aparecer nas pendências e na previsão. Os lançamentos já confirmados continuam no Histórico.`,
+                    [
+                      { text: "Cancelar", style: "cancel" },
+                      {
+                        text: "Excluir",
+                        style: "destructive",
+                        onPress: () =>
+                          void submit(() => deleteFixedPlan(db, plan.id)),
+                      },
+                    ],
+                  ),
+              },
+            ]}
+          />
+        );
+      })}
     </KeyboardFormScroll>
   );
 }
 
 const styles = StyleSheet.create({
-  registration: { padding: 18, borderRadius: 18, gap: 12 },
+  registration: { padding: 16, borderRadius: radius.large, gap: 12 },
   presets: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   switchRow: { flexDirection: "row", alignItems: "center", gap: 8 },
 });

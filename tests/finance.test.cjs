@@ -988,3 +988,13 @@ test("extrato sinaliza o que já está no app e não entra duas vezes", async (t
   await removeTransaction(db, removed.entry.id);
   assert.equal((await planStatement(db, 2, entries, "2024-03-15")).imported, 1);
 });
+
+test("dia do histórico aparece como hoje, ontem, dia e mês ou data completa", () => {
+  const { relativeDay } = require("../src/utils/transactionDates.ts");
+  const today = "2027-01-02";
+  assert.equal(relativeDay("2027-01-02", today), "Hoje");
+  assert.equal(relativeDay("2027-01-01", today), "Ontem");
+  assert.equal(relativeDay("2026-12-31", today), "31 de dezembro");
+  assert.equal(relativeDay("2025-12-31", today), "31/12/2025");
+  assert.equal(relativeDay("", today), "Data indisponível");
+});

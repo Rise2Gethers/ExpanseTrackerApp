@@ -1,13 +1,7 @@
 import { removeCategoryBudget } from "../database/budgetGoals";
 import { FormDialog, FormDialogActions } from "../components/KeyboardForm";
 import React, { useState, useCallback, useMemo, useRef } from "react";
-import {
-  View,
-  StyleSheet,
-  SectionList,
-  Alert,
-  Platform,
-} from "react-native";
+import { View, StyleSheet, SectionList, Alert, Platform } from "react-native";
 import {
   Text,
   TextInput,
@@ -15,10 +9,10 @@ import {
   List,
   Divider,
   SegmentedButtons,
-  useTheme,
   Icon,
   IconButton,
 } from "react-native-paper";
+import { fonts, radius, useAppTheme } from "../theme";
 import { useSQLiteContext } from "expo-sqlite";
 import { drizzle } from "drizzle-orm/expo-sqlite";
 import { asc, eq } from "drizzle-orm";
@@ -39,7 +33,7 @@ export default function ManageCategoriesScreen() {
   // useMemo: o objeto drizzle é criado uma vez e reutilizado entre renders.
   // Sem isso, um novo objeto seria instanciado a cada re-render da tela.
   const db = useMemo(() => drizzle(database, { schema }), [database]);
-  const theme = useTheme();
+  const theme = useAppTheme();
 
   // ── Estado do formulário ───────────────────────────────────────────────
   const [name, setName] = useState("");
@@ -166,64 +160,67 @@ export default function ManageCategoriesScreen() {
         : `Apagar a categoria "${cat.name}"?`;
 
     const budget = await database.getFirstAsync(
-      "SELECT category_id FROM category_budgets WHERE category_id = ?", cat.id,
+      "SELECT category_id FROM category_budgets WHERE category_id = ?",
+      cat.id,
     );
-    Alert.alert("Apagar categoria", budget ? msg + " O limite mensal também será removido." : msg, [
-      { text: "Cancelar", style: "cancel" },
-      {
-        text: "Apagar",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await database.withExclusiveTransactionAsync(
-              async (transaction) => {
-                await transaction.runAsync(
-                  "UPDATE fixed_plans SET category_id = NULL WHERE category_id = ?",
-                  cat.id,
-                );
-                await transaction.runAsync(
-                  "UPDATE card_purchases SET category_id = NULL WHERE category_id = ?",
-                  cat.id,
-                );
-                await transaction.runAsync(
-                  "UPDATE fixed_occurrences SET category_id = NULL WHERE category_id = ?",
-                  cat.id,
-                );
-                const tx = drizzle(transaction);
-                await tx
-                  .update(schema.entry)
-                  .set({ categoryId: null })
-                  .where(eq(schema.entry.categoryId, cat.id));
-                await removeCategoryBudget(transaction, cat.id);
-                await tx
-                  .delete(schema.category)
-                  .where(eq(schema.category.id, cat.id));
-              },
-            );
-            await fetchCategories();
-          } catch (err) {
-            console.error("Erro ao apagar:", err);
-            Alert.alert("Erro", "Não foi possível apagar a categoria.");
-          }
+    Alert.alert(
+      "Apagar categoria",
+      budget ? msg + " O limite mensal também será removido." : msg,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Apagar",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await database.withExclusiveTransactionAsync(
+                async (transaction) => {
+                  await transaction.runAsync(
+                    "UPDATE fixed_plans SET category_id = NULL WHERE category_id = ?",
+                    cat.id,
+                  );
+                  await transaction.runAsync(
+                    "UPDATE card_purchases SET category_id = NULL WHERE category_id = ?",
+                    cat.id,
+                  );
+                  await transaction.runAsync(
+                    "UPDATE fixed_occurrences SET category_id = NULL WHERE category_id = ?",
+                    cat.id,
+                  );
+                  const tx = drizzle(transaction);
+                  await tx
+                    .update(schema.entry)
+                    .set({ categoryId: null })
+                    .where(eq(schema.entry.categoryId, cat.id));
+                  await removeCategoryBudget(transaction, cat.id);
+                  await tx
+                    .delete(schema.category)
+                    .where(eq(schema.category.id, cat.id));
+                },
+              );
+              await fetchCategories();
+            } catch (err) {
+              console.error("Erro ao apagar:", err);
+              Alert.alert("Erro", "Não foi possível apagar a categoria.");
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
   // ── Cores semânticas ajustadas para dark mode ──────────────────────────
   // Problema original: "#2ECC71" hardcoded ficava invisível sobre fundo escuro.
-  // Solução: usamos as cores do tema para containers e texto, e só usamos
-  // verde/vermelho fixo no ícone (que contrasta bem em qualquer fundo).
   function getTypeColors(isIncome: boolean) {
     if (isIncome) {
       return {
-        iconColor: "#2ECC71",
-        labelColor: theme.dark ? "#A8E6CF" : "#1A7A45", // verde claro no dark, escuro no light
+        iconColor: theme.colors.income,
+        labelColor: theme.colors.income,
       };
     }
     return {
-      iconColor: theme.colors.error,
-      labelColor: theme.colors.error,
+      iconColor: theme.colors.primary,
+      labelColor: theme.colors.onSurfaceVariant,
     };
   }
 
@@ -234,15 +231,22 @@ export default function ManageCategoriesScreen() {
       <>
         <List.Item
           title={item.name}
-          titleStyle={{ color: theme.colors.onSurface, fontWeight: "600" }}
+          titleStyle={{
+            color: theme.colors.onSurface,
+            fontFamily: fonts.semibold,
+          }}
           description={item.isIncome ? "Receita (+)" : "Despesa (-)"}
-          descriptionStyle={{ color: labelColor, fontWeight: "500" }}
+          descriptionStyle={{ color: labelColor }}
           left={() => (
             // Círculo colorido com o ícone da categoria
             <View
               style={[
                 styles.iconCircle,
-                { backgroundColor: theme.colors.elevation.level3 },
+                {
+                  backgroundColor: item.isIncome
+                    ? theme.colors.incomeContainer
+                    : theme.colors.primaryContainer,
+                },
               ]}
             >
               <Icon source={item.icon} size={20} color={iconColor} />
@@ -298,24 +302,14 @@ export default function ManageCategoriesScreen() {
         <Icon
           source={isReceita ? "arrow-down-circle" : "arrow-up-circle"}
           size={16}
-          color={
-            isReceita
-              ? theme.dark
-                ? "#A8E6CF"
-                : "#1A7A45"
-              : theme.colors.error
-          }
+          color={isReceita ? theme.colors.income : theme.colors.primary}
         />
         <Text
           variant="labelLarge"
           style={[
             styles.sectionTitle,
             {
-              color: isReceita
-                ? theme.dark
-                  ? "#A8E6CF"
-                  : "#1A7A45"
-                : theme.colors.error,
+              color: isReceita ? theme.colors.income : theme.colors.primary,
             },
           ]}
         >
@@ -405,7 +399,7 @@ export default function ManageCategoriesScreen() {
               value={name}
               onChangeText={setName}
               style={styles.input}
-              outlineStyle={{ borderRadius: 10 }}
+              outlineStyle={{ borderRadius: radius.medium }}
             />
 
             {/* Seletor de tipo: SegmentedButtons com cores semânticas corretas */}
@@ -426,28 +420,26 @@ export default function ManageCategoriesScreen() {
                   value: "false",
                   label: "Despesa",
                   icon: "arrow-up-circle-outline",
-                  // errorContainer é vermelho claro tanto no light quanto no dark — correto para despesa
                   style:
                     incomeType === "false"
-                      ? { backgroundColor: theme.colors.errorContainer }
+                      ? { backgroundColor: theme.colors.primaryContainer }
                       : undefined,
                   labelStyle:
                     incomeType === "false"
-                      ? { color: theme.colors.onErrorContainer }
+                      ? { color: theme.colors.onPrimaryContainer }
                       : undefined,
                 },
                 {
                   value: "true",
                   label: "Receita",
                   icon: "arrow-down-circle-outline",
-                  // surfaceVariant é neutro — funciona bem em ambos os modos
                   style:
                     incomeType === "true"
-                      ? { backgroundColor: theme.colors.secondaryContainer }
+                      ? { backgroundColor: theme.colors.incomeContainer }
                       : undefined,
                   labelStyle:
                     incomeType === "true"
-                      ? { color: theme.colors.onSecondaryContainer }
+                      ? { color: theme.colors.income }
                       : undefined,
                 },
               ]}
@@ -489,12 +481,12 @@ export default function ManageCategoriesScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   listContent: { paddingBottom: 40 },
-  form: { padding: 20, borderBottomWidth: 1, marginBottom: 8 },
+  form: { padding: 16, borderBottomWidth: 1, marginBottom: 8 },
   input: { marginBottom: 16 },
   fieldLabel: { marginBottom: 8 },
   segmented: { marginBottom: 16 },
   iconPicker: { marginBottom: 16 },
-  addButton: { borderRadius: 10 },
+  addButton: { borderRadius: radius.medium },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -502,11 +494,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  sectionTitle: { fontWeight: "700" },
+  sectionTitle: { fontFamily: fonts.bold },
   iconCircle: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: radius.medium,
     justifyContent: "center",
     alignItems: "center",
     marginRight: 4,

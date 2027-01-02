@@ -67,9 +67,11 @@ export function OpeningBalanceScreen({
   return (
     <KeyboardFormScroll
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ padding: 18 }}
+      contentContainerStyle={{ padding: 16 }}
     >
-      <PlanningCard title={route.params?.accountName ?? "Saldo na data de referência"}>
+      <PlanningCard
+        title={route.params?.accountName ?? "Saldo na data de referência"}
+      >
         <Text>
           Informe quanto havia antes dos lançamentos que você já registrou. Esse
           ajuste entra no saldo e fica fora dos totais de receitas e despesas.

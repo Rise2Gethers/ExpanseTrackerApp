@@ -11,6 +11,7 @@ import {
   Text,
   useTheme,
 } from "react-native-paper";
+import { fonts } from "../theme";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSQLiteContext } from "expo-sqlite";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -41,6 +42,7 @@ import {
   formatCurrency,
   transactionDay,
   type DateRange,
+  sentenceCase,
 } from "../utils/transactionDates";
 
 // Cores dos gráficos, validadas para daltonismo e contraste nos dois temas.
@@ -50,8 +52,8 @@ const chartColors = {
     fixed: "#257de0",
     single: "#f47230",
     card: "#00b894",
-    income: "#17663D",
-    expense: "#FF5252",
+    income: "#14713F",
+    expense: "#6B82F0",
     rank: "#257de0",
   },
   dark: {
@@ -59,7 +61,7 @@ const chartColors = {
     single: "#e76624",
     card: "#00a888",
     income: "#2E9E5E",
-    expense: "#FF5252",
+    expense: "#8A9CFF",
     rank: "#338ced",
   },
 };
@@ -732,8 +734,8 @@ function Trend({
         ))}
       </View>
       <View style={styles.trendDetail}>
-        <Text variant="labelLarge" style={styles.capitalize}>
-          {monthName(current.month, monthLong)}
+        <Text variant="labelLarge">
+          {sentenceCase(monthName(current.month, monthLong))}
         </Text>
         <Text>Receitas · {money(current.income)}</Text>
         <Text>Despesas · {money(current.expenses)}</Text>
@@ -785,8 +787,7 @@ const styles = StyleSheet.create({
   card: { padding: 16, gap: 10, borderRadius: 16 },
   tiles: { flexDirection: "row", gap: 12 },
   tile: { flex: 1, gap: 4 },
-  bold: { fontWeight: "700" },
-  capitalize: { textTransform: "capitalize" },
+  bold: { fontFamily: fonts.bold },
   inline: { flexDirection: "row", alignItems: "center", gap: 6 },
   rowBetween: {
     flexDirection: "row",
